@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="toolbar wrap">
+  <div class="pill-group">
+    {% for r in regions %}
+      <a class="pill {{ 'active' if r.code == region }}"
+         href="{{ url_for('doc_templates', region=r.code) }}">{{ r.label }}
+        <span class="muted">{{ r.total }}</span></a>
+    {% endfor %}
+  </div>
+  <form class="inline" method="post" action="{{ url_for('templates_regenerate') }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="region" value="{{ region }}">
+    <button type="submit" class="small-btn">重新生成预览</button>
+  </form>
+  <span class="muted small">预览用示例身份实时生成 · 生成器 onestudent/img_generator.py</span>
+</div>
+
+{% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+
+{% if meta %}
+<div class="panel">
+  <h2>示例身份与学校（{{ region_label }}）</h2>
+  <div class="two-col">
+    <table class="kv">
+      <tr><th>姓名</th><td>{{ meta.student.name }}</td></tr>
+      <tr><th>学号</th><td class="mono">{{ meta.student.student_id }}</td></tr>
+      <tr><th>生日</th><td>{{ meta.student.birth_date }}</td></tr>
+      <tr><th>邮箱</th><td class="mono small">{{ meta.student.email }}</td></tr>
+    </table>
+    <table class="kv">
+      <tr><th>学校</th><td>{{ meta.school.name }}</td></tr>
+      <tr><th>域名</th><td class="mono small">{{ meta.school.domain }}</td></tr>
+      <tr><th>学生门户</th><td class="small">{{ meta.school.portal }}</td></tr>
+      <tr><th>学期 / 学年</th><td>{{ meta.student.semester }} {{ meta.student.year }} · {{ meta.student.academic_year }}</td></tr>
+      <tr><th>生成时间</th><td class="small muted">{{ meta.generated_at }}</td></tr>
+    </table>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>材料模板（每次验证生成这 {{ items|length }} 份）</h2>
+  <div class="tpl-grid">
+    {% for item in items %}
+    <div class="tpl-card {{ 'tpl-key' if item.key }}">
+      <div class="tpl-preview">
+        {% if item.preview %}
+          <img src="{{ url_for('templates_file', name=region + '/' + item.preview) }}" alt="{{ item.title }}">
+        {% else %}
+          <div class="doc-thumb-empty">无预览</div>
+        {% endif %}
+      </div>
+      <div class="tpl-title">
+        {{ item.title }}
+        {% if item.key %}<span class="badge ok">核心</span>{% endif %}
+        {% if not item.exists %}<span class="badge bad">缺失</span>{% endif %}
+      </div>
+      <p class="tpl-desc">{{ item.desc }}</p>
+      <div class="chips">
+        {% for c in item.covers %}<span class="chip">{{ c }}</span>{% endfor %}
+      </div>
+      <div class="tpl-meta muted small">
+        {{ item.file }} · {{ '%.1f KB'|format(item.size / 1024) }}
+      </div>
+      <div class="actions">
+        <a class="pill" href="{{ url_for('templates_file', name=region + '/' + item.file) }}" target="_blank">打开原文件</a>
+        <a class="pill" href="{{ url_for('templates_file', name=region + '/' + item.file, download=1) }}">下载</a>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="panel">
+  <h2>SheerID 文档审核要求覆盖情况</h2>
+  <table class="table">
+    <thead>
+      <tr>
+        <th>审核要求</th>
+        {% for item in items %}<th class="small">{{ item.file }}</th>{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for key, label, hint in requirements %}
+      <tr>
+        <td>
+          <div>{{ label }}</div>
+          <div class="muted small">{{ hint }}</div>
+        </td>
+        {% for item in items %}
+        <td>
+          {% if key in item.flags %}<span class="badge ok">✓</span>
+          {% else %}<span class="badge">—</span>{% endif %}
+        </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small">
+    说明：SheerID 的驳回文案是「document is insufficient for establishing eligibility」，
+    要求 ① 全名 ② 学校全称或 logo ③ 当前在读证明（当前学年/学期日期，或 90 天内签发日期，或未过期）。
+    当前 {{ items|length }} 份材料都会写入一致的姓名、学号、学校双语名与同一签发日期。
+  </p>
+</div>
+{% endif %}
+{% endblock %}

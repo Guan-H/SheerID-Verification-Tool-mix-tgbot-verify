@@ -1,0 +1,268 @@
+{% extends "base.html" %}
+{% block head_extra %}
+<style>
+  .gen-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px 16px; }
+  .gen-form .full { grid-column: 1 / -1; }
+  .gen-form label { display: block; font-size: 12px; color: #5b6270; margin-bottom: 4px; }
+  .gen-form input[type=text], .gen-form select {
+    width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #d6dae1;
+    border-radius: 6px; font: inherit; background: #fff;
+  }
+  .gen-docs { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 4px 0 2px; }
+  .gen-docs label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #2b313c; margin: 0; }
+  .gen-note { font-size: 12px; color: #6b7280; line-height: 1.6; }
+.gen-country { margin-bottom: 8px; flex-wrap: wrap; }
+.gen-country .pill { cursor: pointer; font: inherit; background: #fff; }
+/* .gen-country .pill 比 .pill.active 特定性高，必须显式补回选中态，否则白底白字 */
+.gen-country .pill.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .gen-out-head { display: flex; align-items: center; justify-content: space-between;
+                  gap: 12px; flex-wrap: wrap; }
+  .gen-out-head h2 { margin: 0; }
+  .gen-out { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 12px; }
+  .gen-card { border: 1px solid #e3e7ee; border-radius: 8px; padding: 12px; background: #fff; }
+  .gen-card .n { font-weight: 600; word-break: break-all; }
+  .gen-card .s { font-size: 12px; color: #6b7280; margin: 4px 0 8px; }
+  .gen-thumb { display: block; border: 1px solid #e3e7ee; border-radius: 6px; overflow: hidden;
+               background: #f6f7f9; margin-bottom: 10px; }
+  .gen-thumb img { display: block; width: 100%; height: auto; }
+  .gen-thumb:hover { border-color: #9aa3b2; }
+  .gen-none { display: flex; align-items: center; justify-content: center; height: 150px;
+              font-size: 12px; color: #98a0ad; }
+  .gen-bar { height: 10px; border-radius: 6px; background: #eef1f5; overflow: hidden; }
+  .gen-bar span { display: block; height: 100%; width: 0; border-radius: 6px;
+                  background: linear-gradient(90deg, #4b8ef7, #2f6fe0); transition: width .35s ease; }
+  .gen-log { margin: 10px 0 0; padding: 10px 12px; border-radius: 6px; background: #f6f7f9;
+             border: 1px solid #e6e9ef; font: 12px/1.7 ui-monospace, Consolas, monospace;
+             color: #3d4450; white-space: pre-wrap; max-height: 160px; overflow: auto; }
+  .gen-id { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px 18px; }
+  .gen-id div { font-size: 13px; }
+  .gen-id b { color: #5b6270; font-weight: 500; }
+  .gen-tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; max-height: 260px; overflow: auto; }
+  .gen-tpl-grid label { display: flex; flex-direction: column; align-items: stretch; gap: 4px; font-size: 12px; color: #2b313c; margin: 0;
+                        border: 1px solid #e3e7ee; border-radius: 6px; padding: 8px; background: #fff; cursor: pointer; }
+  .gen-tpl-grid .tpl-row { display: flex; align-items: flex-start; gap: 6px; }
+  .gen-tpl-grid label:has(input:checked) { border-color: var(--accent); background: #f3f7ff; }
+  .gen-tpl-grid input { margin-top: 2px; }
+  .gen-tpl-grid span { word-break: break-all; line-height: 1.35; }
+  .gen-tpl-preview { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  .gen-tpl-preview a { display: block; width: 92px; border: 1px solid #e3e7ee; border-radius: 6px; overflow: hidden; background: #fff; }
+  .gen-tpl-preview img { display: block; width: 100%; height: auto; }
+  .gen-tpl-preview small { display: block; padding: 4px; word-break: break-all; color: #5b6270; }
+</style>
+{% endblock %}
+
+{% block content %}
+<p class="muted small">
+  直接在这里渲染一套材料，不用下订单、不用走机器人。渲染器与机器人用的是同一批生成器，
+  所以页面上看到的和实际提交的是同一份代码产出的。
+</p>
+
+<div class="panel">
+  <form method="post" action="{{ url_for('generator') }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="gen-form">
+      <div class="full">
+        <label for="school">学校</label>
+        <div class="pill-group gen-country" id="gen-country">
+          <button type="button" class="pill active" data-kind="all">全部 <span class="muted">{{ schools|length }}</span></button>
+          {% for kind, short in kind_short.items() %}
+          <button type="button" class="pill" data-kind="{{ kind }}">{{ short }}
+            <span class="muted">{{ schools|selectattr(2, 'equalto', kind)|list|length }}</span>
+          </button>
+          {% endfor %}
+        </div>
+        <select id="school" name="school">
+          {% for kind, group in schools|groupby(2) %}
+          <optgroup label="{{ kind_short.get(kind, kind) }}（{{ group|length }}）" data-kind="{{ kind }}">
+            {% for value, label, _kind in group %}
+            <option value="{{ value }}" {{ "selected" if value == form.school }}>{{ label }}</option>
+            {% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+        <div class="gen-note" id="kind-label" style="margin-top:6px">当前线路：{{ kind_label }}。上面的国家按钮只筛学校列表，不提交表单。</div>
+      </div>
+
+      <div>
+        <label for="first">名（拼音/汉字）</label>
+        <input type="text" id="first" name="first" value="{{ form.first }}" placeholder="留空=按种子自动派生">
+      </div>
+      <div>
+        <label for="last">姓</label>
+        <input type="text" id="last" name="last" value="{{ form.last }}" placeholder="留空=按种子自动派生">
+      </div>
+      <div>
+        <label for="dob">生日 YYYY-MM-DD</label>
+        <input type="text" id="dob" name="dob" value="{{ form.dob }}" placeholder="留空=自动">
+      </div>
+      <div>
+        <label for="email">邮箱</label>
+        <input type="text" id="email" name="email" value="{{ form.email }}" placeholder="留空=按种子派生">
+      </div>
+      <div>
+        <label for="seed_text">种子（同一串永远同一份身份）</label>
+        <input type="text" id="seed_text" name="seed_text" value="{{ form.seed_text }}" placeholder="留空=用当前时间">
+      </div>
+
+      <div class="full">
+        <label>生成内容（固定）</label>
+        <div class="gen-note" style="margin-top:6px">
+          现在只产出上面这一张在读证明图片，标准材料与其它模板都不生成、不改动。
+        </div>
+      </div>
+
+      <div class="full">
+        <label>模板（固定：Al-Farabi 在读证明，只替换姓名，其它内容不动）</label>
+        <div class="gen-note" style="margin-top:6px">
+          全部生成都固定用这张模板：只把正文里的姓名换成下面填的「名 First」+「姓 Last」，
+          其它文字、日期、印章、排版一律保持原样。
+          <a href="{{ url_for('reference_templates') }}" target="_blank" rel="noopener">查看模板原件 →</a>
+        </div>
+      </div>
+
+      <div class="full">
+        <button class="small-btn" id="gen-submit" type="submit">生成</button>
+        <span class="gen-note" style="margin-left:10px">
+          生成后会落在 <span class="mono">admin_web/static/generated/packs/</span> 下，可直接下载。
+        </span>
+      </div>
+    </div>
+  </form>
+  <script>
+    // 点下去立刻给反馈：按钮变灰 + 文字改成"提交中…"，不等服务端返回。
+    // 注意用按钮自己的 form：页面上第一个 form 是顶栏的 logout，
+    // 原来的 document.forms[0] 其实把监听挂到了注销表单上，生成按钮毫无反馈。
+    (function () {
+      var btn = document.getElementById('gen-submit');
+      if (!btn || !btn.form) return;
+      btn.form.addEventListener('submit', function () {
+        btn.textContent = '提交中…';
+        btn.style.opacity = '.6';
+        btn.style.pointerEvents = 'none';
+      });
+    })();
+
+  </script>
+</div>
+
+{% if job and job.state == 'running' %}
+<div class="panel" id="gen-progress" data-url="{{ url_for('generator_job', job_id=job.id) }}">
+  <h2>正在生成…</h2>
+  <div class="gen-bar"><span style="width:{{ (100 * job.done // (job.total or 1)) }}%"></span></div>
+  <div class="gen-note" style="margin-top:8px">
+    <b id="gen-pct">{{ 100 * job.done // (job.total or 1) }}%</b>
+    · <span id="gen-cur">{{ job.current }}</span>
+    · 已用 <span id="gen-ela">0.0</span>s
+    · 任务 <span class="mono">{{ job.id }}</span>
+  </div>
+  <pre class="gen-log" id="gen-log">{% for line in job.log %}{{ line }}
+{% endfor %}</pre>
+  <div class="gen-note" style="margin-top:8px">
+    单份要起 Chromium 截图再叠噪声，2–8 秒；四份就是半分钟，请勿刷新页面。
+  </div>
+</div>
+<script>
+  (function () {
+    var box = document.getElementById('gen-progress');
+    if (!box) return;
+    var url = box.getAttribute('data-url');
+    var pct = document.getElementById('gen-pct');
+    var cur = document.getElementById('gen-cur');
+    var ela = document.getElementById('gen-ela');
+    var log = document.getElementById('gen-log');
+    var bar = box.querySelector('.gen-bar span');
+    function tick() {
+      fetch(url, {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (d) {
+        if (!d.ok) { cur.textContent = d.message || '任务已过期，请重新生成'; return; }
+        pct.textContent = d.pct;
+        bar.style.width = d.pct + '%';
+        cur.textContent = d.current;
+        ela.textContent = Number(d.elapsed).toFixed(1);
+        if (d.log && d.log.length) { log.textContent = d.log.join('\n'); }
+        if (d.state === 'done' || d.state === 'error') {
+          window.location.replace(window.location.pathname + '?job=' + d.id);
+          return;
+        }
+        window.setTimeout(tick, 800);
+      }).catch(function () {
+        cur.textContent = '轮询失败，重试中…';
+        window.setTimeout(tick, 1500);
+      });
+    }
+    tick();
+  })();
+</script>
+{% elif job and job.state == 'error' %}
+<div class="panel">
+  <h2>生成失败</h2>
+  <div class="gen-note">已用 {{ '%.1f'|format((job.ended or job.started) - job.started) }}s，原因见下方"失败项"。</div>
+  <pre class="gen-log">{% for line in job.log %}{{ line }}
+{% endfor %}</pre>
+</div>
+{% elif not job and request.args.get('job') %}
+<div class="panel">
+  <h2>任务已过期</h2>
+  <div class="gen-note">内存里的任务只保留 1 小时。结果文件仍在
+    <span class="mono">admin_web/static/generated/packs/</span> 下，重新生成一次即可。</div>
+</div>
+{% endif %}
+
+{% if errors %}
+<div class="panel">
+  <h2>失败项</h2>
+  <ul class="gen-note" style="color:#b4232c">
+    {% for e in errors %}<li>{{ e }}</li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+{% if files %}
+<div class="panel">
+  <div class="gen-out-head">
+    <h2>生成结果（{{ files|length }} 份）</h2>
+    {% if outdir %}
+    <a class="small-btn btn" href="{{ url_for('generator_zip', run_name=outdir) }}">打包下载 ZIP</a>
+    {% endif %}
+  </div>
+  <div class="gen-out" data-lightbox>
+    {% for f in files %}
+    <div class="gen-card">
+      {% if f.preview %}
+      <a class="gen-thumb lb-item" href="{{ f.url }}" data-lb-name="{{ f.name }}" data-lb-type="{{ 'pdf' if f.ext == 'PDF' else 'image' }}" title="点击弹窗预览">
+        <img src="{{ f.preview }}" alt="{{ f.name }}">
+      </a>
+      {% else %}
+      <div class="gen-thumb"><div class="gen-none">该格式无法内嵌预览</div></div>
+      {% endif %}
+      <div class="n">{{ f.name }}</div>
+      <div class="s">{{ f.ext }} · {{ f.kb }} KB</div>
+      {% if f.preview %}<a class="small-btn lb-item" href="{{ f.url }}" data-lb-name="{{ f.name }}" data-lb-type="{{ 'pdf' if f.ext == 'PDF' else 'image' }}">预览</a>{% endif %}
+      {% if f.url %}<a class="small-btn" href="{{ f.url }}" download>下载</a>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% if identity %}
+<div class="panel">
+  <h2>这份身份</h2>
+  <div class="gen-id">
+    <div><b>名 First Name</b> <span class="mono">{{ identity.first }}</span></div>
+    <div><b>姓 Last Name</b> <span class="mono">{{ identity.last }}</span></div>
+    <div><b>生日</b> {{ identity.birth_date }}</div>
+    <div><b>学号</b> <span class="mono">{{ identity.student_id }}</span></div>
+    <div><b>邮箱</b> <span class="mono">{{ identity.email }}</span></div>
+    {% if identity.major %}<div><b>专业</b> {{ identity.major }}</div>{% endif %}
+    {% if identity.term_label %}<div><b>学期</b> {{ identity.term_label }}</div>{% endif %}
+    {% if identity.valid_thru %}<div><b>有效期至</b> {{ identity.valid_thru }}</div>{% endif %}
+    {% if identity.graduation %}<div><b>预计毕业</b> {{ identity.graduation }}</div>{% endif %}
+  </div>
+  <div class="gen-note" style="margin-top:10px">
+    学号是按种子派生的：同一个种子永远出同一份，换种子就换人。
+    手动填了姓名/生日/邮箱时会原样采用这三项；学号仍按种子派生（保证同一次生成内部自洽）。
+    当前固定线路：哈萨克斯坦 · Al-Farabi Kazakh National University（模板只改姓名，生日/邮箱只记在这份身份里，不写进图片）。
+  </div>
+</div>
+{% endif %}
+{% endblock %}

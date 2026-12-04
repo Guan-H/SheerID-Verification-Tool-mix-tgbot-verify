@@ -1,0 +1,294 @@
+# 伪造学籍/缴费材料 · 文档准入侧检测规则
+# 面向：招生办、注册中心、HR 背调、以及任何接收"学生/在职证明"的一方
+# 依据：本项目对同一批伪造材料的实测特征（见 reports/sheerid_architecture_review.md 与 reports/defensive_playbook.md）
+# 格式：Sigma（logsource 为文档准入服务的结构化日志，字段名可按实际 ETL 映射）
+
+title: 文档扩展名与真实容器不符
+id: 7f3c1a92-4b6e-4d21-9a55-1c0e8b2d4f10
+status: test
+description: >
+  上传文件声明的扩展名与文件头魔数不一致（.pdf 内含 PNG/JPEG、.png 内含 PDF 等）。
+  实测样本：一份声称是 PDF 的在读证明，首字节为 89 50 4E 47（PNG），浏览器打开即白屏。
+  生成侧常见成因是先渲染位图再改扩展名，属于低成本可查的硬矛盾。
+references:
+  - reports/sheerid_architecture_review.md
+author: luna
+date: 2026/12/02
+logsource:
+  product: document_intake
+  service: upload
+detection:
+  sel_mismatch:
+    declared_ext|contains:
+      - '.pdf'
+      - '.png'
+      - '.jpg'
+      - '.jpeg'
+    magic_hex|contains:
+      - '89504E47'   # PNG
+      - '25504446'   # %PDF
+      - 'FFD8FF'     # JPEG
+  cond_ext_pdf_magic_png:
+    declared_ext|endswith: '.pdf'
+    magic_hex|startswith: '89504E47'
+  cond_ext_pdf_magic_jpg:
+    declared_ext|endswith: '.pdf'
+    magic_hex|startswith: 'FFD8FF'
+  cond_ext_png_magic_pdf:
+    declared_ext|endswith:
+      - '.png'
+      - '.jpg'
+      - '.jpeg'
+    magic_hex|startswith: '25504446'
+  condition: cond_ext_pdf_magic_png or cond_ext_pdf_magic_jpg or cond_ext_png_magic_pdf
+fields:
+  - applicant_id
+  - filename
+  - declared_ext
+  - magic_hex
+falsepositives:
+  - 中间件把多页文档压平成单页位图后仍沿用原扩展名（应在准入层归一化）
+level: high
+tags:
+  - attack.t1036
+  - detection.document_forgery
+
+---
+
+title: PDF 元数据显示浏览器/渲染器批量生成
+id: c1d84e07-2a3f-4c88-b7e1-5d920af6635b
+status: test
+description: >
+  声称"教务处开具的正式文件"，但 /Producer 或 /Creator 是 PDFium / Skia / HeadlessChrome /
+  Chromium / playwright / wkhtmltopdf 等渲染器，或两者都缺失。真实注册系统导出的 PDF 通常带
+  具体打印子系统或文档管理系统标识，且 CreationDate 分散。
+references:
+  - samples/sheerid_web/landing.html
+author: luna
+date: 2026/12/02
+logsource:
+  product: document_intake
+  service: pdf_meta
+detection:
+  sel_synthetic_producer:
+    producer|contains:
+      - 'PDFium'
+      - 'Skia/PDF'
+      - 'HeadlessChrome'
+      - 'Chromium'
+      - 'playwright'
+      - 'wkhtmltopdf'
+      - 'Puppeteer'
+  sel_missing_meta:
+    producer: null
+    creator: null
+  timeframe: 1m
+  condition: sel_synthetic_producer or sel_missing_meta
+fields:
+  - applicant_id
+  - filename
+  - producer
+  - creator
+  - creation_date
+level: medium
+tags:
+  - attack.t1036
+
+---
+
+title: 同一申请人多份文档的创建时间完全相同
+id: 4a2b8f31-6c77-4e15-8f9c-3b0d5e7a19c4
+status: test
+description: >
+  一个人在同一次提交里上传的多份"不同机构、不同日期开具"的文件，其 PDF 内部 CreationDate
+  落在同一秒。真实流程是一份一份开出来的，时间必然分散。实测样本：四份材料 CreationDate 全为
+  D:20260116204024Z。
+author: luna
+date: 2026/12/02
+logsource:
+  product: document_intake
+  service: pdf_meta
+detection:
+  sel_docs:
+    event_type: 'file_ingested'
+  condition: sel_docs | count(creation_date) by applicant_id > 1 and same_second_count >= 2
+fields:
+  - applicant_id
+  - creation_date
+  - filename
+level: high
+tags:
+  - detection.document_forgery
+
+---
+
+title: 位图化文档冒充扫描件（整页单图 / 无文本层 / 无采集元数据）
+id: 9e5c7d20-81b4-4a6f-9d33-0f2c4a8b6e51
+status: test
+description: >
+  声称是扫描件或拍照件，但：页面只有一个覆盖整页的位图 XObject、没有可提取文本层、
+  且封装容器（PNG/JPEG）没有 EXIF（无相机型号、无拍摄时间、无分辨率标记）。
+  真实扫描/拍照必然带采集侧元数据；矢量渲染后转位图则几乎必然缺失。
+  实测样本：PNG 仅有 IHDR/IDAT/IEND 三个 chunk，dpi=None，无 iCCP/EXIF。
+author: luna
+date: 2026/12/02
+logsource:
+  product: document_intake
+  service: file_forensics
+detection:
+  sel_claims_scan:
+    doc_claim_type:
+      - 'scanned'
+      - 'photo'
+      - 'registrar_issued'
+  sel_no_provenance:
+    exif_present: false
+    has_text_layer: false
+    image_xobject_count: 1
+    image_covers_page_ratio: 0.95
+  condition: sel_claims_scan and sel_no_provenance
+fields:
+  - applicant_id
+  - filename
+  - exif_present
+  - has_text_layer
+  - image_xobject_count
+falsepositives:
+  - 微信/WhatsApp 转发的图片被二次压缩后剥离 EXIF（此时应结合 imghash 与来源通道判断）
+level: medium
+tags:
+  - detection.document_forgery
+
+---
+
+title: 文档渲染出现缺字回退（notdef 豆腐块）
+id: 9d1f3c55-7e02-4b8a-a6c9-2e4f8b1d3507
+status: test
+description: >
+  提取文本后用字体覆盖检测：渲染出的字形落在 .notdef（U+FFFD 或空心方框）上。
+  成因是在没有对应字形的字体里绘制符号（如用拉丁字体的 ★、汉字）。真实机构文件不会出现
+  缺字回退——这是"由程序拼装出来"的强指示。
+  实测样本：一枚校印中心本应画 ★，渲染为空心方框。
+author: luna
+date: 2026/12/02
+logsource:
+  product: document_intake
+  service: file_forensics
+detection:
+  sel:
+    notdef_glyph_count: 1
+  condition: sel
+fields:
+  - applicant_id
+  - filename
+  - notdef_glyph_count
+  - fonts_used
+level: high
+tags:
+  - detection.document_forgery
+
+---
+
+title: 印章几何过于规整（非真实盖印）
+id: 6601f8a4-3d59-4b7e-8c22-91ba0d5f7e38
+status: test
+description: >
+  印章区域特征集合：严格同心圆、描边宽度恒定且极细（1–2px）、无墨迹渗透/边缘挤压、
+  颜色为单一纯色填充、文字为水平排列而非沿弧线排布。
+  真实盖印因印面浮雕会"把墨挤到线条边缘"、压力不均产生断墨与飞白，颜色分布有数百上千级。
+  实测：伪造印章墨色仅 119 种，重制后 1793 种；平块占比 0.871 vs 0.715。
+author: luna
+date: 2026/12/02
+logsource:
+  product: document_intake
+  service: image_forensics
+detection:
+  sel_geom:
+    seal_detected: true
+    stroke_width_variance_lt: 0.15
+    concentricity_gt: 0.98
+  sel_ink:
+    seal_detected: true
+    distinct_ink_colors_lt: 200
+    flat_block_ratio_gt: 0.80
+  condition: sel_geom or sel_ink
+fields:
+  - applicant_id
+  - filename
+  - distinct_ink_colors
+  - flat_block_ratio
+  - stroke_width_variance
+level: medium
+tags:
+  - detection.document_forgery
+
+---
+
+title: 同一申请人的多份文档互相矛盾
+id: 18b7e6c2-94d0-4a3b-b5e8-7c3a2f901d6e
+status: test
+description: >
+  跨文档一致性检查：机构名与通讯地址不属同一地区（如抬头为某加州大学、地址却是德州邮编）、
+  学号格式不符合该机构规则、条码无法解码或解码结果与所印学号不符、
+  报告期与毕业年份冲突（在读学期晚于毕业时间）。
+  这类矛盾不依赖任何取证工具，纯逻辑比对即可发现，性价比最高。
+author: luna
+date: 2026/12/02
+logsource:
+  product: document_intake
+  service: consistency
+detection:
+  sel:
+    event_type: 'consistency_check'
+  cond_addr:
+    institution_region: 'CA'
+    address_state:
+      - 'TX'
+      - 'NY'
+      - 'WA'
+      - 'MI'
+  cond_id:
+    id_format_matches_institution_rule: false
+  cond_barcode:
+    barcode_present: true
+    barcode_decodes: false
+  cond_dates:
+    enrollment_term_end_gt: graduation_date
+  condition: sel and (cond_addr or cond_id or cond_barcode or cond_dates)
+fields:
+  - applicant_id
+  - institution_name
+  - address_state
+  - student_id
+  - barcode_value
+level: high
+tags:
+  - detection.document_forgery
+
+---
+
+title: 同一身份短时间高频提交材料
+id: 2c4d9a71-5f68-4e03-9b7a-8d1e6f2a4b90
+status: test
+description: >
+  同一收件邮箱/设备指纹/证件的材料提交次数在窗口内超过阈值，且伴随高比例驳回。
+  实测背景：单一邮箱在一天内承载十余张不同姓名、不同院校的验证单。
+  该规则无需要判断真伪，仅靠速率与失败比例即可收敛。
+author: luna
+date: 2026/12/02
+logsource:
+  product: document_intake
+  service: submission
+detection:
+  sel:
+    event_type: 'submission'
+  timeframe: 24h
+  condition: sel | count() by (email_normalized, device_fp) > 3 and reject_ratio > 0.5
+fields:
+  - email_normalized
+  - device_fp
+  - submission_count
+  - reject_ratio
+level: medium
+tags:
+  - detection.document_forgery

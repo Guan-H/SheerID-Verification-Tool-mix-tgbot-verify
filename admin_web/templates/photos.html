@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block content %}
+<form class="toolbar" method="post" action="{{ url_for('photo_upload') }}" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input type="file" name="photos" accept="image/jpeg,image/png" multiple>
+  <button type="submit">上传到照片池</button>
+  <span class="muted small">共 {{ photos|length }} 张，/verify6 生成学生证时按学生身份稳定分配</span>
+  <span class="muted small">点图片弹窗预览，左右箭头翻页</span>
+</form>
+
+<section class="panel" data-lightbox>
+  {% if photos %}
+  <div class="photo-grid">
+    {% for p in photos %}
+    <div class="photo-item">
+      <a class="lb-item" href="{{ url_for('photo_file', name=p.name) }}" data-lb-type="image" data-lb-name="{{ p.name }}">
+        <img src="{{ url_for('photo_file', name=p.name) }}" alt="{{ p.name }}" loading="lazy">
+      </a>
+      <div class="photo-meta">
+        <div class="mono small break">{{ p.name }}</div>
+        <div class="muted small">{{ '%.1f'|format(p.size / 1024) }} KB</div>
+      </div>
+      <form method="post" action="{{ url_for('photo_delete') }}"
+            onsubmit="return confirm('确定删除 {{ p.name }} ？');">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="name" value="{{ p.name }}">
+        <button type="submit" class="danger small-btn">删除</button>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="muted">照片池为空。上传后学生证将使用真实照片；为空时使用灰色剪影。</p>
+  {% endif %}
+</section>
+{% endblock %}

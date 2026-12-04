@@ -1,0 +1,38 @@
+SheerID 学生验证服务 · 客户端资源抓取（2026-12-02）
+
+[get] https://services.sheerid.com/verify/67c8c14f5f17a83b745e3f82/?verificationId=PROBE
+  landing.html 70489 B  status=200  ctype=text/html;charset=UTF-8
+  inline_0.js 63029 B   (New Relic Browser Agent SPA 1.293.0)
+  inline_1.js 421 B     (base64 flag sprite png)
+  inline_2.js 707 B
+  inline_3.js 3770 B    (集成配置：setOptions + VerificationForm)
+[refs] 2 个脚本/样式引用
+  sheerid.css  89675 B  200  28a11901b95a21cf
+  sheerid.js  136644 B  200  24e070924272edc5   (cdn.jsdelivr.net/npm/@sheerid/jslib@2.319.0)
+
+landing.html 内出现的域名：
+  https://services.sheerid.com/verify/67c8c14f5f17a83b745e3f82/
+  https://my.sheerid.com
+  https://offers.sheerid.com/sheerid/add-school-request/
+  https://assets-resources.sheerid.com/simple/67c88d2e0536336550bc3bd6/images/logo-1750693030974.png
+  https://worker.sheerid.com/GJUnkoPlgxsjeU7r/TjcaBeXcHW1aX15H?apiKey=
+  https://worker.sheerid.com/GJUnkoPlgxsjeU7r/qI2joK0PpxwbeNSN
+  https://one.google.com/ai-student
+  https://js-agent.newrelic.com/ , https://www.googletagmanager.com/gtag/js?id=G-75RKJPZ3NQ
+
+jslib 里抽出的步骤枚举（19）：
+  collectPersonalInfo, collectStudentPersonalInfo, collectTeacherPersonalInfo,
+  collectAgePersonalInfo, collectDriverLicensePersonalInfo, collectEmployeePersonalInfo,
+  collectLowIncomePersonalInfo, collectMemberPersonalInfo, collectMilitaryPersonalInfo,
+  collectMoverPersonalInfo, collectSeniorPersonalInfo,
+  sso, idCheckLoop, emailLoop, emailLoopCollectOrganizationEmail, docUpload,
+  pending, success, error
+jslib 里硬编码的取消态：cancelDocUpload, cancelEmailLoop, cancelSocialSecurityNumber
+
+jslib 里硬编码的"硬停"错误码数组：
+  ["docReviewLimitExceeded", "verificationLimitExceeded", "fraudRulesReject"]
+
+CSS 中确认的反自动化/第三方组件选择器：
+  .sid-captcha-notification, __icon-error, __icon-success, __icon-wrapper,
+  __retry-button, __spinner, .sid-footer__captcha-text
+  #onfido{min-height:650px}  /  document-reader::part(container)  (Onfido 证件扫描 web component)

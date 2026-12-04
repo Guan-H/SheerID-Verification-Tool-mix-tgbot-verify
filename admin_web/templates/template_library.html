@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block head_extra %}
+<style>
+  .ulib-school { border: 1px solid #e6e9f3; border-radius: 12px; background: #fff; padding: 16px 18px; margin-bottom: 16px; }
+  .ulib-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .ulib-head .ulib-name { font-size: 15px; font-weight: 700; }
+  .ulib-head .ulib-legal { color: var(--muted); font-size: 12px; }
+  .ulib-body { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 18px; align-items: start; }
+  .ulib-seal { text-align: center; }
+  .ulib-seal img { width: 190px; height: 190px; border: 1px solid #eef0f6; border-radius: 10px; background: #fcfbf8; }
+  .ulib-seal .ulib-seal-cap { color: var(--muted); font-size: 11px; margin-top: 6px; line-height: 1.5; }
+  .ulib-swatches { display: flex; gap: 10px; margin-top: 10px; justify-content: center; flex-wrap: wrap; }
+  .ulib-swatch { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+  .ulib-swatch i { width: 18px; height: 18px; border-radius: 4px; border: 1px solid rgba(0,0,0,.12); display: inline-block; }
+  .ulib-docs { margin-top: 14px; }
+  .ulib-docs table { width: 100%; border-collapse: collapse; }
+  .ulib-docs td, .ulib-docs th { padding: 7px 8px; border-bottom: 1px solid #f0f2f8; font-size: 12px; vertical-align: top; text-align: left; }
+  .ulib-docs th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .03em; }
+  .ulib-fields { color: #4a5168; font-size: 11px; line-height: 1.7; }
+  .ulib-note { color: var(--muted); font-size: 11px; line-height: 1.6; margin-top: 3px; }
+  .ulib-src { list-style: none; margin: 0; padding: 0; }
+  .ulib-src li { padding: 5px 0; border-bottom: 1px dashed #eef0f6; font-size: 11px; line-height: 1.5; }
+  .ulib-src a { word-break: break-all; }
+  .ulib-flag { color: #9d6a00; background: #fdf5e3; border: 1px solid #f3e3bd; border-radius: 999px; padding: 2px 8px; font-size: 11px; }
+  @media (max-width: 860px) { .ulib-body { grid-template-columns: 1fr; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<p class="muted small" style="margin:-8px 0 16px">
+  按各校官网公布的签发规则建模 · 共 {{ stats.schools }} 所院校 / {{ stats.documents }} 类文档
+  {% if seal_version %}<span class="mono">· 规范库快照 {{ seal_version }}</span>{% endif %}
+</p>
+
+{% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+
+<div class="cards">
+  <div class="card"><div class="card-label">收录院校</div><div class="card-value">{{ stats.schools }}</div><div class="card-sub">其中 {{ stats.sourced }} 所已有可核对的官方来源</div></div>
+  <div class="card ok"><div class="card-label">文档类型</div><div class="card-value">{{ stats.documents }}</div><div class="card-sub">含必备字段清单</div></div>
+  <div class="card"><div class="card-label">无需盖章</div><div class="card-value">{{ stats.no_seal }}</div><div class="card-sub">自助打印 PDF 占多数</div></div>
+  <div class="card bad"><div class="card-label">需盖章</div><div class="card-value">{{ stats.sealed_documents }}</div><div class="card-sub">仅教务处签发件</div></div>
+</div>
+
+<div class="panel">
+  <h2>为什么这个库决定生成逻辑</h2>
+  <p class="small muted" style="line-height:1.8;margin:0 0 12px">
+    各校的 enrollment verification 并不是同一种东西。加州伯克利教务处的申请表原文写着
+    <span class="mono">"A raised or embossed seal is not required."</span>；
+    Stanford 由学生在 Axess 自助打印；CMU 写明 <span class="mono">"All verifications are produced in PDF format and delivered via email."</span>；
+    NYU 则把请求转给其授权认证机构（National Student Clearinghouse），成品是机构版式而不是学校信纸。
+    也就是说：<strong>往自助打印件上盖一枚红章，本身就是异常点</strong>。生成器必须按
+    <span class="mono">issuance_model</span> 分支，而不是给每份文档都盖章。
+  </p>
+  <table class="table">
+    <thead><tr><th>签发方式</th><th>含义</th><th>应否盖章</th></tr></thead>
+    <tbody>
+      <tr><td><span class="badge ok">self_service_pdf</span></td><td>学生登录校内系统自行打印的官方 PDF（CalCentral / Axess / SIO）</td><td>不盖。盖了就是伪造痕迹</td></tr>
+      <tr><td><span class="badge bad">nsc</span></td><td>由第三方认证机构签发，版式不属于学校</td><td>不盖，且不应套用学校信纸</td></tr>
+      <tr><td><span class="badge">registrar_sealed</span></td><td>教务处人工签发件（正式认证函 / 成绩单 / 预注册函）</td><td>盖，并使用该校品牌主色作为印泥色</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="panel">
+  <h2>数据来源与验证范围</h2>
+  <table class="kv">
+    <tr><th style="width:110px">院校</th><th>已核对的官方来源</th><th style="width:220px">未核实字段</th></tr>
+    {% for s in schools %}
+    <tr>
+      <td><span class="school-name">{{ s.short_name }}</span><div class="muted small">{{ s.key }}</div></td>
+      <td>
+        {% if s.sources %}
+        <ul class="ulib-src">
+          {% for u in s.sources %}<li><a href="{{ u }}" target="_blank" rel="noopener noreferrer">{{ u }}</a></li>{% endfor %}
+        </ul>
+        {% else %}<span class="muted small">尚未采集（未写入任何推测值）</span>{% endif %}
+      </td>
+      <td>{% for f in s.unverified %}<span class="ulib-flag">{{ f }}</span> {% endfor %}{% if not s.unverified %}<span class="muted small">—</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  <p class="small muted" style="margin:12px 0 0">
+    标 <span class="ulib-flag">未核实</span> 的字段没有官方来源支撑，因此保留为占位符语义，不参与生成判断。
+  </p>
+</div>
+
+{% for s in schools %}
+<div class="ulib-school">
+  <div class="ulib-head">
+    <span class="ulib-name">{{ s.short_name }}</span>
+    <span class="ulib-legal">{{ s.legal_name }}</span>
+    <span class="badge {{ s.issuance_badge }}">{{ s.issuance_label }}</span>
+    {% if s.sources %}<span class="badge ok">来源已核对 ×{{ s.sources|length }}</span>{% else %}<span class="badge bad">未采集</span>{% endif %}
+  </div>
+  <div class="ulib-body">
+    <div>
+      <table class="kv">
+        <tr><th style="width:96px">教务处</th><td>{{ s.registrar_office }}</td></tr>
+        <tr><th>通讯地址</th><td>{{ s.mailing_address }}</td></tr>
+        <tr><th>学生系统</th><td><span class="mono">{{ s.portal_name }}</span> · <a href="{{ s.portal_url }}" target="_blank" rel="noopener noreferrer">{{ s.portal_url }}</a></td></tr>
+        <tr><th>学号格式</th><td class="mono">{{ s.student_id_regex }}<span class="muted">（例 {{ s.student_id_example }}）</span></td></tr>
+        <tr><th>邮箱格式</th><td class="mono">{{ s.email_pattern }}</td></tr>
+        <tr><th>域名</th><td class="mono">{{ s.domain }}</td></tr>
+      </table>
+      <div class="ulib-docs">
+        <table>
+          <thead><tr><th style="width:210px">文档</th><th style="width:120px">签发 · 盖章</th><th>必备字段</th></tr></thead>
+          <tbody>
+          {% for d in s.docs %}
+            <tr>
+              <td>{{ d.title }}<div class="ulib-note mono">{{ d.key }}</div></td>
+              <td><span class="badge {{ d.issuance_badge }}">{{ d.issuance_label }}</span>{% if d.seal %}<div class="ulib-note">{{ d.seal_label }}</div>{% endif %}</td>
+              <td class="ulib-fields">{{ d.fields }}{% if d.notes %}<div class="ulib-note">{{ d.notes }}</div>{% endif %}</td>
+            </tr>
+          {% endfor %}
+          {% if not s.docs %}<tr><td colspan="3" class="muted small">尚未采集该校文档规格。</td></tr>{% endif %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="ulib-seal">
+      <img src="{{ url_for('static', filename=s.seal_file) }}?v={{ seal_version }}" alt="{{ s.short_name }} 印章预览">
+      <div class="ulib-seal-cap">按该校品牌主色浸染<br>utils/seal.py</div>
+      <div class="ulib-swatches">
+        <span class="ulib-swatch"><i style="background:{{ s.primary_hex }}"></i>{{ s.primary_name }} {{ s.primary_hex }}</span>
+        <span class="ulib-swatch"><i style="background:{{ s.secondary_hex }}"></i>{{ s.secondary_name }} {{ s.secondary_hex }}</span>
+      </div>
+      {% if s.primary_pantone %}<div class="ulib-seal-cap">{{ s.primary_pantone }}</div>{% endif %}
+    </div>
+  </div>
+</div>
+{% endfor %}
+
+<div class="panel">
+  <h2>跨文档一致性检查表</h2>
+  <p class="small muted" style="margin:0 0 12px">同一个“学生”的全部文档必须共享同一个状态对象，否则单份文件再真也会被交叉比对拆穿。</p>
+  <table class="table">
+    <thead><tr><th>检查项</th><th>规则</th><th>旧模板的问题</th></tr></thead>
+    <tbody>
+      <tr><td>学号</td><td>全部文档共用同一格式，需匹配 <span class="mono">student_id_regex</span></td><td class="bad">信件用 10 位 <span class="mono">2024253768</span>，学生证用 8 位 <span class="mono">93555035</span></td></tr>
+      <tr><td>校名 → 地址</td><td>地址必须落在该校所在城市与邮编</td><td class="bad">伯克利信头配了 <span class="mono">Austin, TX 78712</span>（UT Austin 邮编）</td></tr>
+      <tr><td>楼名</td><td>只能取该校 <span class="mono">CAMPUS_BUILDINGS</span></td><td class="bad">四所学校共用弗吉尼亚理工的 McBryde / Whittemore / Derring / Pamplin</td></tr>
+      <tr><td>学期</td><td>起止日期取该校 <span class="mono">TERM_WINDOWS</span></td><td class="bad">全站同一个 <span class="mono">get_random_term()</span></td></tr>
+      <tr><td>学费</td><td>同校同学期固定费率表 <span class="mono">TUITION_SCHEDULE</span></td><td class="bad">每张收据费用项按随机权重分摊，同班同学金额互不相同</td></tr>
+      <tr><td>条码</td><td>必须是可解码的 Code128/PDF417，内容为学号</td><td class="bad">随机黑白竖条，扫码无输出</td></tr>
+      <tr><td>印章</td><td>仅 <span class="mono">registrar_sealed</span> 文档盖章，印泥取品牌主色</td><td class="bad">所有文档统一盖暗红章，文字不沿弧线、中心字符是缺字方框</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<form method="post" action="{{ url_for('template_library_regenerate') }}" class="toolbar wrap">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <button type="submit" class="small-btn">重新渲染全部印章预览</button>
+  <span class="muted small">缓存目录 admin_web/static/generated/seals/</span>
+</form>
+{% endblock %}

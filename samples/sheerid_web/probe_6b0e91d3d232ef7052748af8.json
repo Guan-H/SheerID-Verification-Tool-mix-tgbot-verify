@@ -1,0 +1,86 @@
+[
+  {
+    "method": "GET",
+    "path": "/rest/v2/verification/{vid}",
+    "status": 200,
+    "note": "currentStep=error | errorIds=['fraudRulesReject'] | errorDetailId=troubleVerifying | systemErrorMessage=The request is rejected due to fraud prevention rules.",
+    "body": "{\"verificationId\":\"6b0e91d3d232ef7052748af8\",\"currentStep\":\"error\",\"errorIds\":[\"fraudRulesReject\"],\"segment\":\"student\",\"subSegment\":null,\"locale\":\"zh\",\"country\":\"US\",\"created\":1796116947459,\"updated\":1796118553225,\"errorDetailId\":\"troubleVerifying\",\"systemErrorMessage\":\"The request is rejected due to fraud prevention rules.\",\"redirectUrl\":null,\"tryAgainUrl\":\"https://one.google.com/ai-student\"}"
+  },
+  {
+    "method": "POST",
+    "path": "/rest/v2/verification/{vid}/step/collectStudentPersonalInfo",
+    "status": 400,
+    "note": "currentStep=collectStudentPersonalInfo | errorIds=['invalidCaptchaToken']",
+    "body": "{\"verificationId\":\"6b0e91d3d232ef7052748af8\",\"currentStep\":\"collectStudentPersonalInfo\",\"errorIds\":[\"invalidCaptchaToken\"],\"segment\":\"student\",\"subSegment\":null,\"locale\":\"en-US\",\"country\":\"US\",\"created\":1796116947459,\"updated\":1796118553225,\"submissionUrl\":\"https://services.sheerid.com/rest/v2/verification/6b0e91d3d232ef7052748af8/step/collectStudentPersonalInfo\",\"instantMatchAttempts\":1,\"availabl"
+  },
+  {
+    "method": "POST",
+    "path": "/rest/v2/verification/{vid}/step/collectTeacherPersonalInfo",
+    "status": 400,
+    "note": "currentStep=collectTeacherPersonalInfo | errorIds=['invalidCaptchaToken']",
+    "body": "{\"verificationId\":\"6b0e91d3d232ef7052748af8\",\"currentStep\":\"collectTeacherPersonalInfo\",\"errorIds\":[\"invalidCaptchaToken\"],\"segment\":\"student\",\"subSegment\":null,\"locale\":\"en-US\",\"country\":\"US\",\"created\":1796116947459,\"updated\":1796118553225,\"submissionUrl\":\"https://services.sheerid.com/rest/v2/verification/6b0e91d3d232ef7052748af8/step/collectTeacherPersonalInfo\",\"instantMatchAttempts\":1}"
+  },
+  {
+    "method": "POST",
+    "path": "/rest/v2/verification/{vid}/step/emailLoop",
+    "status": 200,
+    "note": "currentStep=error | errorIds=['fraudRulesReject'] | errorDetailId=troubleVerifying | systemErrorMessage=The request is rejected due to fraud prevention rules.",
+    "body": "{\"verificationId\":\"6b0e91d3d232ef7052748af8\",\"currentStep\":\"error\",\"errorIds\":[\"fraudRulesReject\"],\"segment\":\"student\",\"subSegment\":null,\"locale\":\"zh\",\"country\":\"US\",\"created\":1796116947459,\"updated\":1796118553225,\"errorDetailId\":\"troubleVerifying\",\"systemErrorMessage\":\"The request is rejected due to fraud prevention rules.\",\"redirectUrl\":null,\"tryAgainUrl\":\"https://one.google.com/ai-student\"}"
+  },
+  {
+    "method": "POST",
+    "path": "/rest/v2/verification/{vid}/step/sso",
+    "status": 405,
+    "note": "",
+    "body": ""
+  },
+  {
+    "method": "DELETE",
+    "path": "/rest/v2/verification/{vid}/step/sso",
+    "status": 400,
+    "note": "currentStep=error | errorIds=['invalidStep'] | errorDetailId=None | systemErrorMessage=Verification with id '6b0e91d3d232ef7052748af8' does not have an ongoing SSO request",
+    "body": "{\"verificationId\":\"6b0e91d3d232ef7052748af8\",\"currentStep\":\"error\",\"errorIds\":[\"invalidStep\"],\"segment\":\"student\",\"subSegment\":null,\"locale\":\"zh\",\"country\":\"US\",\"created\":1796116947459,\"updated\":1796118553225,\"errorDetailId\":null,\"systemErrorMessage\":\"Verification with id '6b0e91d3d232ef7052748af8' does not have an ongoing SSO request\",\"redirectUrl\":null,\"tryAgainUrl\":\"https://one.google.com/ai-st"
+  },
+  {
+    "method": "POST",
+    "path": "/rest/v2/verification/{vid}/step/docUpload",
+    "status": 400,
+    "note": "currentStep=error | errorIds=['fraudRulesReject'] | errorDetailId=None | systemErrorMessage=Verification with id '6b0e91d3d232ef7052748af8' can not perform step 'DOC_UPLOAD'",
+    "body": "{\"verificationId\":\"6b0e91d3d232ef7052748af8\",\"currentStep\":\"error\",\"errorIds\":[\"fraudRulesReject\"],\"segment\":\"student\",\"subSegment\":null,\"locale\":\"zh\",\"country\":\"US\",\"created\":1796116947459,\"updated\":1796118553225,\"errorDetailId\":null,\"systemErrorMessage\":\"Verification with id '6b0e91d3d232ef7052748af8' can not perform step 'DOC_UPLOAD'\",\"redirectUrl\":null,\"tryAgainUrl\":\"https://one.google.com/ai-"
+  },
+  {
+    "method": "POST",
+    "path": "/rest/v2/verification/{vid}/step/completeDocUpload",
+    "status": 500,
+    "note": "currentStep=error | errorIds=['fraudRulesReject'] | errorDetailId=None | systemErrorMessage=Internal Server Error",
+    "body": "{\"verificationId\":\"6b0e91d3d232ef7052748af8\",\"currentStep\":\"error\",\"errorIds\":[\"fraudRulesReject\"],\"segment\":\"student\",\"subSegment\":null,\"locale\":\"zh\",\"country\":\"US\",\"created\":1796116947459,\"updated\":1796118553225,\"errorDetailId\":null,\"systemErrorMessage\":\"Internal Server Error\",\"redirectUrl\":null,\"tryAgainUrl\":\"https://one.google.com/ai-student\"}"
+  },
+  {
+    "method": "GET",
+    "path": "/rest/v2/verification/{vid}/organization",
+    "status": 404,
+    "note": "currentStep=error | errorIds=['notFound'] | errorDetailId=None | systemErrorMessage=RESTEASY003210: Could not find resource for full path: https://services.sheerid.com/rest/v2/verification/6b0e91d3d232ef7052748af8/organization",
+    "body": "{\"verificationId\":null,\"currentStep\":\"error\",\"errorIds\":[\"notFound\"],\"segment\":null,\"subSegment\":null,\"locale\":\"en-US\",\"country\":null,\"created\":null,\"updated\":null,\"errorDetailId\":null,\"systemErrorMessage\":\"RESTEASY003210: Could not find resource for full path: https://services.sheerid.com/rest/v2/verification/6b0e91d3d232ef7052748af8/organization\",\"redirectUrl\":null}"
+  },
+  {
+    "method": "GET",
+    "path": "/rest/v2/verification/{vid}/documents",
+    "status": 404,
+    "note": "currentStep=error | errorIds=['notFound'] | errorDetailId=None | systemErrorMessage=RESTEASY003210: Could not find resource for full path: https://services.sheerid.com/rest/v2/verification/6b0e91d3d232ef7052748af8/documents",
+    "body": "{\"verificationId\":null,\"currentStep\":\"error\",\"errorIds\":[\"notFound\"],\"segment\":null,\"subSegment\":null,\"locale\":\"en-US\",\"country\":null,\"created\":null,\"updated\":null,\"errorDetailId\":null,\"systemErrorMessage\":\"RESTEASY003210: Could not find resource for full path: https://services.sheerid.com/rest/v2/verification/6b0e91d3d232ef7052748af8/documents\",\"redirectUrl\":null}"
+  },
+  {
+    "method": "GET",
+    "path": "/rest/v2/verification/{vid}/metadata",
+    "status": 401,
+    "note": "systemErrorMessage=Provided API token is empty or invalid | errorIds=None",
+    "body": "{\"systemErrorMessage\":\"Provided API token is empty or invalid\",\"errorIds\":null}"
+  },
+  {
+    "method": "GET",
+    "path": "/rest/v2/organization/search?name=Illinois",
+    "status": 404,
+    "note": "systemErrorMessage=No verification found with id 'search' | errorIds=None",
+    "body": "{\"systemErrorMessage\":\"No verification found with id 'search'\",\"errorIds\":null}"
+  }
+]

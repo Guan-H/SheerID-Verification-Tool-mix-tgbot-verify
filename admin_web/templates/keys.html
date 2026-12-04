@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel">
+  <h2>生成卡密</h2>
+  <form method="post" action="{{ url_for('keys_create') }}" class="toolbar wrap">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label class="field">积分/张 <input type="number" name="balance" value="1" min="1" class="num"></label>
+    <label class="field">可用次数 <input type="number" name="max_uses" value="1" min="1" class="num"></label>
+    <label class="field">有效天数 <input type="number" name="expire_days" value="0" min="0" class="num" placeholder="0=永久"></label>
+    <label class="field">生成数量 <input type="number" name="count" value="1" min="1" max="50" class="num"></label>
+    <label class="field">自定义卡密 <input type="text" name="key_code" placeholder="留空自动生成"></label>
+    <button type="submit">生成</button>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>卡密列表</h2>
+  {% if rows %}
+  <table class="table">
+    <thead><tr><th>卡密</th><th>积分</th><th>已用/可用</th><th>过期时间</th><th>创建时间</th></tr></thead>
+    <tbody>
+      {% for k in rows %}
+      <tr>
+        <td class="mono">{{ k.key_code }}</td>
+        <td class="mono">{{ k.balance }}</td>
+        <td class="mono">{{ k.current_uses }} / {{ k.max_uses }}
+          {% if k.current_uses >= k.max_uses %}<span class="badge bad">已用完</span>{% endif %}
+        </td>
+        <td class="mono small">{{ k.expire_at or '永久' }}</td>
+        <td class="mono small">{{ k.created_at }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">还没有卡密</p>
+  {% endif %}
+</section>
+{% endblock %}

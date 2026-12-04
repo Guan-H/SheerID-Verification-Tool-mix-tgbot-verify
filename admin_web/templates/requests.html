@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar">
+  <form class="inline" method="get" action="{{ url_for('requests_page') }}">
+    <input type="text" name="q" value="{{ q }}" placeholder="接口 / verificationId / 方法">
+    <label class="field"><input type="checkbox" name="only" value="error" {% if only_error %}checked{% endif %}> 只看失败</label>
+    <button type="submit">筛选</button>
+  </form>
+  <span class="muted">最近 {{ total }} 条记录 · 失败 {{ errors }} 条</span>
+</div>
+
+<div class="panel">
+  {% if rows %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>时间</th><th>verificationId</th><th>方法</th><th>接口</th>
+        <th>状态</th><th>耗时</th><th>错误信息</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td class="mono small">{{ r.ts }}</td>
+        <td class="mono small break">
+          {% if r.vid %}<a href="{{ url_for('verifications', q=r.vid) }}">{{ r.vid }}</a>{% else %}-{% endif %}
+        </td>
+        <td><span class="badge">{{ r.method }}</span></td>
+        <td class="mono small break">{{ r.endpoint }}</td>
+        <td>
+          {% if r.status == -1 %}
+            <span class="badge bad">异常</span>
+          {% elif r.status >= 400 %}
+            <span class="badge bad">{{ r.status }}</span>
+          {% elif r.status >= 300 %}
+            <span class="badge">{{ r.status }}</span>
+          {% else %}
+            <span class="badge ok">{{ r.status }}</span>
+          {% endif %}
+        </td>
+        <td class="mono small">{{ r.ms }} ms</td>
+        <td class="mono small break muted">{{ r.error or '' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">还没有请求记录。机器人重启后会记录所有 httpx 请求（SheerID 接口 + S3 上传），
+    新用户跑一次验证就能在这里看到。</p>
+  {% endif %}
+</div>
+{% endblock %}

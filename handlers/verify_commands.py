@@ -81,6 +81,7 @@ async def verify_command(update: Update, context: ContextTypes.DEFAULT_TYPE, db:
             url,
             "success" if result["success"] else "failed",
             str(result),
+            verification_id,
         )
 
         if result["success"]:
@@ -157,6 +158,7 @@ async def verify2_command(update: Update, context: ContextTypes.DEFAULT_TYPE, db
             url,
             "success" if result["success"] else "failed",
             str(result),
+            verification_id,
         )
 
         if result["success"]:
@@ -239,6 +241,7 @@ async def verify3_command(update: Update, context: ContextTypes.DEFAULT_TYPE, db
             url,
             "success" if result["success"] else "failed",
             str(result),
+            verification_id,
         )
 
         if result["success"]:
@@ -518,6 +521,7 @@ async def verify5_command(update: Update, context: ContextTypes.DEFAULT_TYPE, db
             url,
             "success" if result["success"] else "failed",
             str(result),
+            verification_id,
         )
 
         if result["success"]:
@@ -602,6 +606,7 @@ async def verify6_command(update: Update, context: ContextTypes.DEFAULT_TYPE, db
             url,
             "success" if result["success"] else "failed",
             str(result),
+            verification_id,
         )
 
         if result["success"]:
@@ -610,7 +615,10 @@ async def verify6_command(update: Update, context: ContextTypes.DEFAULT_TYPE, db
             result_msg += f"🆔 学号: {result.get('student_id', 'N/A')}\n"
             result_msg += f"📧 邮箱: {result.get('email', 'N/A')}\n"
             result_msg += f"🏫 学校: {result.get('school', 'N/A')}\n"
-            result_msg += f"📄 文档: {result.get('doc_count', 0)} 份 ({result.get('doc_types', 'N/A')})\n\n"
+            result_msg += f"📄 文档: {result.get('doc_count', 0)} 份 ({result.get('doc_types', 'N/A')})\n"
+            if result.get("doc_dir"):
+                result_msg += f"📁 材料副本: {result['doc_dir']}\n"
+            result_msg += "\n"
             
             if result.get("pending"):
                 result_msg += "✨ 文档已提交，等待 SheerID 审核\n"
@@ -622,10 +630,14 @@ async def verify6_command(update: Update, context: ContextTypes.DEFAULT_TYPE, db
             await processing_msg.edit_text(result_msg)
         else:
             db.add_balance(user_id, VERIFY_COST)
-            await processing_msg.edit_text(
-                f"❌ 认证失败：{result.get('message', '未知错误')}\n\n"
-                f"已退回 {VERIFY_COST} 积分"
-            )
+            error_msg = f"❌ 认证失败：{result.get('message', '未知错误')}"
+            detail = result.get("error_ids") or result.get("response")
+            if detail:
+                error_msg += f"\n\n🔎 详情: {str(detail)[:300]}"
+            if result.get("doc_dir"):
+                error_msg += f"\n📁 已生成材料: {result['doc_dir']}"
+            error_msg += f"\n\n已退回 {VERIFY_COST} 积分"
+            await processing_msg.edit_text(error_msg)
     except Exception as e:
         logger.error("Gemini Student 验证过程出错: %s", e)
         db.add_balance(user_id, VERIFY_COST)

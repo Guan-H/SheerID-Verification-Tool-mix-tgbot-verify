@@ -1,0 +1,566 @@
+{% extends "base.html" %}
+{% block content %}
+<style>
+  .vt-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+  .vt-form label { font-size: 12px; color: #6b7280; display: block; margin-bottom: 4px; }
+  .vt-form input[type=text] { flex: 1 1 420px; min-width: 280px; }
+  .vt-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .vt-actions button { min-width: 132px; }
+  .vt-actions .danger { background: #b91c1c; color: #fff; border-color: #b91c1c; }
+  .vt-actions .submit { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+  .vt-panel { margin-top: 16px; }
+  .vt-json { white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow: auto;
+             background: #f5f6f8; border: 1px solid #e6e9ef; border-radius: 8px; padding: 10px; }
+  .vt-files { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .vt-files img, .vt-files iframe { width: 150px; height: 110px; border: 1px solid #e6e9ef; border-radius: 6px; }
+  .vt-progress-wrap { margin-top: 14px; }
+  .vt-bar { height: 10px; background: #e6e9ef; border-radius: 6px; overflow: hidden; margin: 8px 0; }
+  .vt-bar > i { display: block; height: 100%; width: 0; background: #1d4ed8; transition: width .3s; }
+  .vt-bar.done > i { background: #15803d; }
+  .vt-bar.bad > i { background: #b91c1c; }
+  .vt-log { background:#0f172a; color:#cbd5e1; border-radius:8px; padding:10px; max-height:180px;
+            overflow:auto; font-size:12px; line-height:1.7; }
+  .vt-log div:last-child { color:#7dd3fc; }
+  .vt-ident { margin:6px 0 8px; padding:8px 10px; border-radius:8px; background:#eef6ff;
+              border:1px solid #bfdbfe; font-size:12.5px; line-height:1.75; color:#1e3a8a; }
+  .vt-ident b { color:#0f172a; }
+  .vt-ident .k { color:#64748b; margin-right:2px; }
+  .vt-mb { margin-top:14px; border:1px dashed #cbd5e1; border-radius:10px; padding:12px 14px; background:#fbfcfe; }
+  .vt-mb-head { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+  .vt-mb form { display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end; }
+  .vt-mb form input[type=text], .vt-mb form input[type=password] { min-width:190px; }
+  .vt-mb .ok { color:#15803d; } .vt-mb .bad { color:#b91c1c; }
+  .vt-mb table { width:100%; border-collapse:collapse; margin-top:10px; font-size:12px; }
+  .vt-mb th, .vt-mb td { border-bottom:1px solid #e6e9ef; padding:6px 8px; text-align:left; }
+  .vt-mb td form { display:inline-flex; }
+</style>
+
+<section class="panel">
+  <form method="post" action="{{ url_for('verification_tools') }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="vt-form">
+      <div style="flex:1 1 420px">
+        <label for="vt-vid">verificationId（也可贴完整 SheerID 链接）</label>
+        <input id="vt-vid" type="text" name="vid" value="{{ vid }}"
+               placeholder="6b10dd2482928a5e96635afa 或 https://my.sheerid.com/rest/v2/verification/..." required>
+      </div>
+      <div>
+        <label for="vt-step">取消步骤</label>
+        <select id="vt-step" name="step">
+          {% for key, label in cancel_steps.items() %}
+          <option value="{{ key }}" {{ 'selected' if result and result.step == key }}>{{ label }} ({{ key }})</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="vt-actions">
+      <button type="submit" name="action" value="status">① 查询状态</button>
+      <button type="submit" name="action" value="cancel" class="danger"
+              onclick="return confirm('确定取消该单当前步骤？');">② 取消上传/当前步骤</button>
+      <button type="submit" name="action" value="expire" class="danger"
+              onclick="return confirm('确定让整单过期？此操作不可逆。');">③ 过期整单</button>
+    </div>
+  </form>
+  <p class="muted small" style="margin-top:10px">
+    查询：<code>GET /rest/v2/verification/{vid}</code>（只读）；取消：<code>DELETE /rest/v2/verification/{vid}/step/{step}</code>（推到下一步）；
+    过期：<code>POST /rest/v2/verification/{vid}/expire</code>（整单作废）。终态（success / error）的单据取消会返回错误。
+  </p>
+</section>
+
+<section class="panel" style="margin-top:16px">
+  <h2 style="font-size:16px;margin:0 0 8px">📤 手动提交（粘链接 + 填身份 + 选文件）</h2>
+  <form method="post" enctype="multipart/form-data" action="{{ url_for('verification_submit') }}"
+        id="vt-submit-form" data-schools='{{ school_options|tojson }}'>
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="vt-form">
+      <div style="flex:1 1 420px">
+        <label for="sub-vid">验证链接 / verificationId</label>
+        <input id="sub-vid" type="text" name="vid" value="{{ vid }}"
+               placeholder="https://my.sheerid.com/rest/v2/verification/..." required>
+      </div>
+      <div style="flex:1 1 360px">
+        <label for="sub-files">要提交的文件（可多选，PDF/PNG/JPG）</label>
+        <input id="sub-files" type="file" name="files" multiple accept=".pdf,.png,.jpg,.jpeg">
+      </div>
+    </div>
+    <div class="vt-form" style="margin-top:8px">
+      <div><label for="sub-first">名 First Name</label>
+        <input id="sub-first" type="text" name="first_name" value="{{ submit_form.first_name|default('') }}" placeholder="Aibek"></div>
+      <div><label for="sub-last">姓 Last Name</label>
+        <input id="sub-last" type="text" name="last_name" value="{{ submit_form.last_name|default('') }}" placeholder="Nurlan"></div>
+      <div><label for="sub-dob">出生日期</label>
+        <input id="sub-dob" type="text" name="birth_date" value="{{ submit_form.birth_date|default('') }}" placeholder="2001-05-12"></div>
+      <div style="flex:1 1 240px"><label for="sub-mailbox">收信邮箱（下拉选已保存的）</label>
+        <select id="sub-mailbox" name="mailbox_id">
+          <option value="" data-email="">— 手动填写 / 不使用已存邮箱 —</option>
+          {% for m in mailboxes %}
+          <option value="{{ m.id }}" data-email="{{ m.email }}"
+                  {{ 'selected' if submit_form.mailbox_id|default('') == m.id }}>{{ m.label }} &lt;{{ m.email }}&gt;</option>
+          {% endfor %}
+        </select></div>
+      <div style="flex:1 1 260px"><label for="sub-email">邮箱</label>
+        <input id="sub-email" type="text" name="email" value="{{ submit_form.email|default('') }}" placeholder="name@example.com"></div>
+      <div><label for="sub-country">国家</label>
+        <select id="sub-country" name="country">
+          {% for code, meta in countries.items() %}
+          <option value="{{ code }}" {{ 'selected' if submit_form.country|default('US') == code }}>{{ meta.label }} ({{ code }})</option>
+          {% endfor %}
+        </select></div>
+      <div style="flex:1 1 320px"><label for="sub-school">大学（按国家联动）</label>
+        <select id="sub-school" name="school" style="max-width:100%"></select></div>
+    </div>
+    <div class="muted small" style="margin-top:6px">
+      本次将提交：<b id="sub-echo">（身份留空 → 只上传文件）</b>
+    </div>
+    <div class="vt-actions">
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#374151">
+        <input type="checkbox" name="show_browser" value="1"
+               {{ 'checked' if submit_form.show_browser|default(true) }}>
+        显示 Camoufox 窗口（能看它自动填表 / 过 Turnstile）
+      </label>
+      <button type="submit" class="submit"
+              onclick="return confirm('确定提交该单？身份会先写入 SheerID，然后上传文件，不可撤回。');">🚀 一起提交到 SheerID</button>
+      <button type="button" class="small" id="btn-read-mail">📬 读该邮箱的确认信</button>
+    </div>
+    <div id="mail-result" class="small" style="margin-top:8px"></div>
+  </form>
+  <p class="muted small" style="margin-top:10px">
+    身份：走 verify6 同一套浏览器流程（Camoufox 真填表 + Cloudflare Turnstile），
+    按所选国家/大学选页面下拉；纯 REST POST 会被 <code>invalidCaptchaToken</code> 拒绝，不能用。
+    文件：POST <code>/step/docUpload</code> → PUT S3 → POST <code>/step/completeDocUpload</code>。
+    身份字段全部留空则只上传文件；填了就要填全。身份提交后若单子停在 <code>emailLoop</code>，
+    后台会自动轮询收信邮箱的<strong>收件箱 + 垃圾箱</strong>，等到确认信就打开链接、等状态推进到
+    <code>docUpload</code> 再自动上传（最长等 <code>SHEERID_EMAIL_WAIT</code> 秒，默认 180）。
+    文件会先在 <code>data/manual_submits/&lt;vid&gt;/</code> 留份。
+  </p>
+
+  <div class="vt-mb" id="vt-mailboxes">
+    <div class="vt-mb-head">
+      <div><b>📮 收信邮箱</b>
+        <span class="muted small">确认信发到提交身份时填的那个邮箱；这里保存账号后可直接下拉复用，并测试能否读信。</span></div>
+      <button type="button" class="small" id="mb-toggle">＋ 添加邮箱</button>
+    </div>
+    {% if mb_msg %}
+    <p class="small {{ 'bad' if mb_result == 'err' else 'ok' }}" style="margin:8px 0 0">{{ mb_msg }}</p>
+    {% endif %}
+    <div id="mb-add" {% if not mb_msg %}hidden{% endif %} style="margin-top:10px">
+      <form method="post" action="{{ url_for('mailbox_add') }}">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="vid" value="{{ vid }}">
+        <div><label>服务商</label>
+          <select name="provider" id="mb-provider">
+            {% for key, meta in mailbox_providers.items() %}
+            <option value="{{ key }}">{{ meta.label }}</option>
+            {% endfor %}
+          </select></div>
+        <div><label>邮箱地址</label>
+          <input type="text" name="email" placeholder="user@company.com" required></div>
+        <div><label>客户端授权码 / 密码</label>
+          <input type="password" name="password" placeholder="IMAP 授权码（不是登录密码）" required></div>
+        <div><label>显示名（可选）</label>
+          <input type="text" name="label" placeholder="例如 阿里-主号"></div>
+        <div id="mb-host-wrap" hidden><label>IMAP 服务器</label>
+          <input type="text" name="host" placeholder="imap.example.com"></div>
+        <div><label>&nbsp;</label>
+          <button type="submit">测试并保存</button></div>
+      </form>
+      <p class="muted small" style="margin:6px 0 0">
+        阿里企业邮箱：服务器 <code>imap.qiye.aliyun.com</code>，需在网页端开启 IMAP 并生成「客户端授权码」。
+        Gmail/Gemini：服务器 <code>imap.gmail.com</code>，需开启两步验证后生成「应用专用密码」。
+      </p>
+    </div>
+    {% if mailboxes %}
+    <table>
+      <thead><tr><th>显示名</th><th>邮箱</th><th>服务商</th><th>服务器</th><th>操作</th></tr></thead>
+      <tbody>
+        {% for m in mailboxes %}
+        <tr>
+          <td>{{ m.label }}</td>
+          <td class="mono">{{ m.email }}</td>
+          <td>{{ mailbox_providers[m.provider].label if m.provider in mailbox_providers else m.provider }}</td>
+          <td class="mono">{{ m.host }}</td>
+          <td>
+            <form method="post" action="{{ url_for('mailbox_test') }}">
+              <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+              <input type="hidden" name="id" value="{{ m.id }}">
+              <input type="hidden" name="vid" value="{{ vid }}">
+              <button type="submit" class="small">测试读取</button>
+            </form>
+            <form method="post" action="{{ url_for('mailbox_delete') }}"
+                  onsubmit="return confirm('删除该邮箱？');">
+              <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+              <input type="hidden" name="id" value="{{ m.id }}">
+              <input type="hidden" name="vid" value="{{ vid }}">
+              <button type="submit" class="small danger">删除</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </div>
+
+  <script>
+  (function () {
+    var form = document.getElementById('vt-submit-form');
+    if (!form) return;
+    var schools = JSON.parse(form.getAttribute('data-schools') || '{}');
+    var country = document.getElementById('sub-country');
+    var school = document.getElementById('sub-school');
+    var initial = {{ submit_form.school|default('', true)|tojson }};
+    function fill() {
+      var list = schools[country.value] || [];
+      school.innerHTML = '';
+      var found = false;
+      list.forEach(function (name) {
+        var o = document.createElement('option');
+        o.value = name; o.textContent = name;
+        if (name === initial) { o.selected = true; found = true; }
+        school.appendChild(o);
+      });
+      if (!found && initial && list.length) {
+        var extra = document.createElement('option');
+        extra.value = initial; extra.textContent = initial;
+        extra.selected = true; school.appendChild(extra);
+      }
+    }
+    country.addEventListener('change', fill);
+    fill();
+
+    // 下拉选已存邮箱 → 自动填到邮箱输入框（value 是 mailbox id，地址在 data-email）
+    var mbSelect = document.getElementById('sub-mailbox');
+    var emailInput = document.getElementById('sub-email');
+    if (mbSelect && emailInput) {
+      mbSelect.addEventListener('change', function () {
+        var opt = mbSelect.options[mbSelect.selectedIndex];
+        var addr = opt ? (opt.getAttribute('data-email') || '') : '';
+        if (addr) emailInput.value = addr;
+      });
+    }
+
+    // 实时回显“本次将提交的身份”，避免旧值残留导致发错人
+    var echo = document.getElementById('sub-echo');
+    var ids = ['sub-first', 'sub-last', 'sub-dob', 'sub-email'];
+    function paintEcho() {
+      if (!echo) return;
+      var vals = ids.map(function (id) {
+        var el = document.getElementById(id);
+        return el ? el.value.trim() : '';
+      });
+      if (!vals[0] && !vals[1] && !vals[2] && !vals[3]) {
+        echo.textContent = '（身份留空 → 只上传文件）';
+        return;
+      }
+      var miss = [];
+      if (!vals[0]) miss.push('名');
+      if (!vals[1]) miss.push('姓');
+      if (!vals[2]) miss.push('生日');
+      if (!vals[3]) miss.push('邮箱');
+      echo.textContent = (vals[0] + ' ' + vals[1]).trim() + ' · ' + (vals[2] || '—')
+        + ' · ' + (vals[3] || '—') + (miss.length ? '（缺：' + miss.join('/') + '）' : '');
+    }
+    ids.forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.addEventListener('input', paintEcho);
+    });
+    paintEcho();
+
+    // 读取该邮箱里当前这单的确认信
+    var readBtn = document.getElementById('btn-read-mail');
+    var mailBox = document.getElementById('mail-result');
+    if (readBtn && mailBox) readBtn.addEventListener('click', function () {
+      var vidEl = document.getElementById('sub-vid');
+      var vid = vidEl ? vidEl.value.trim() : '';
+      var mb = mbSelect ? mbSelect.value : '';
+      if (!mb) { mailBox.innerHTML = '<span class="bad">先在「收信邮箱」里选一个已保存的邮箱。</span>'; return; }
+      if (!vid) { mailBox.innerHTML = '<span class="bad">先填 verificationId 或链接。</span>'; return; }
+      readBtn.disabled = true;
+      mailBox.innerHTML = '正在登录邮箱读取…';
+      var body = new URLSearchParams();
+      body.set('csrf', '{{ csrf_token() }}');
+      body.set('mailbox_id', mb);
+      body.set('vid', vid);
+      fetch('{{ url_for("verification_read_mail") }}', {
+        method: 'POST', body: body, credentials: 'same-origin'
+      }).then(function (r) { return r.json(); }).then(function (j) {
+        readBtn.disabled = false;
+        if (!j.ok) { mailBox.innerHTML = '<span class="bad">' + (j.error || '读取失败') + '</span>'; return; }
+        var html = '<div>邮箱 <b>' + j.mailbox + '</b>，最近 SheerID 邮件 ' + j.mails.length + ' 封。</div>';
+        if (j.match) {
+          html += '<div class="ok" style="margin-top:4px">✓ 找到该单的确认信：' +
+                  j.match.date + ' · ' + j.match.subject + '</div>' +
+                  '<div style="margin-top:4px"><a href="' + j.match.link +
+                  '" target="_blank" rel="noopener">打开确认链接</a> ' +
+                  '<button type="button" class="small" id="btn-copy-link">复制链接</button></div>';
+        } else {
+          html += '<div class="bad" style="margin-top:4px">该邮箱里没有这批 vid 的确认信。最近的：</div><ul style="margin:4px 0 0 18px">';
+          j.mails.forEach(function (m) {
+            html += '<li>' + m.date + ' · ' + m.subject + ' <span class="mono">' + (m.vid || '') + '</span></li>';
+          });
+          html += '</ul>';
+        }
+        mailBox.innerHTML = html;
+        var cp = document.getElementById('btn-copy-link');
+        if (cp) cp.addEventListener('click', function () {
+          navigator.clipboard.writeText(j.match.link);
+          cp.textContent = '已复制';
+        });
+      }).catch(function (e) {
+        readBtn.disabled = false;
+        mailBox.innerHTML = '<span class="bad">请求失败：' + e + '</span>';
+      });
+    });
+
+    // 添加邮箱面板 + 自定义服务商时显示 host
+    var toggle = document.getElementById('mb-toggle');
+    var addBox = document.getElementById('mb-add');
+    if (toggle && addBox) toggle.addEventListener('click', function () {
+      addBox.hidden = !addBox.hidden;
+      if (!addBox.hidden) {
+        var e = addBox.querySelector('input[name=email]');
+        if (e) e.focus();
+      }
+    });
+    var provider = document.getElementById('mb-provider');
+    var hostWrap = document.getElementById('mb-host-wrap');
+    if (provider && hostWrap) provider.addEventListener('change', function () {
+      var custom = provider.value === 'custom';
+      hostWrap.hidden = !custom;
+      hostWrap.querySelector('input').required = custom;
+    });
+  })();
+  </script>
+</section>
+
+{% if submit_job %}
+<section class="panel vt-progress-wrap" id="vt-progress" data-job="{{ submit_job.id }}">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+    <h2 style="font-size:16px;margin:0">⏳ 提交进度 <span class="muted small mono">#{{ submit_job.id }}</span></h2>
+    <div>
+      <span class="badge" id="vt-state">{{ submit_job.state }}</span>
+      <span class="muted small" id="vt-elapsed"></span>
+      <button type="button" class="btn danger" id="vt-stop" style="margin-left:8px">⏹ 停止</button>
+    </div>
+  </div>
+  <div class="vt-bar" id="vt-bar"><i id="vt-bar-inner"></i></div>
+  <ol class="vt-flow" id="vt-flow" aria-label="处理流程">
+    <li class="vt-step" data-k="0"><span class="vt-dot">1</span><span class="vt-t">校验单号</span><span class="vt-s">待处理</span></li>
+    <li class="vt-step" data-k="1"><span class="vt-dot">2</span><span class="vt-t">提交身份</span><span class="vt-s">待处理</span></li>
+    <li class="vt-step" data-k="2"><span class="vt-dot">3</span><span class="vt-t">邮件确认</span><span class="vt-s">待处理</span></li>
+    <li class="vt-step" data-k="3"><span class="vt-dot">4</span><span class="vt-t">上传材料</span><span class="vt-s">待处理</span></li>
+    <li class="vt-step" data-k="4"><span class="vt-dot">5</span><span class="vt-t">完成</span><span class="vt-s">待处理</span></li>
+  </ol>
+  <div class="small" style="margin:6px 0">当前步骤：<b id="vt-current">{{ submit_job.current }}</b> · <span id="vt-pct">0</span>%</div>
+  {% set _meta = (submit_job.meta if submit_job else {}) or {} %}
+  {% set f = _meta.get('submit_form') or {} %}
+  <div class="vt-ident" id="vt-ident" {% if not (f.get('first_name') or f.get('email')) %}hidden{% endif %}>
+    {% if f %}
+    <div><span class="k">姓名</span><b>{{ f.get('first_name', '') }} {{ f.get('last_name', '') }}</b>
+      <span class="k">出生日期</span><b>{{ f.get('birth_date') or '-' }}</b>
+      <span class="k">邮箱</span><b>{{ f.get('email') or '-' }}</b></div>
+    <div><span class="k">国家</span><b>{{ {'US':'美国','JP':'日本','KZ':'哈萨克斯坦'}.get(f.get('country'), f.get('country') or '-') }}</b>
+      <span class="k">大学</span><b>{{ f.get('school') or '-' }}</b>
+      <span class="k">邮箱账号</span><b>{{ _meta.get('mailbox_id') or '未选' }}</b></div>
+    <div><span class="k">文件</span><b>{{ (_meta.get('files') or []) | map(attribute='name') | join('、') or '未选' }}</b></div>
+    {% endif %}
+  </div>
+  <div class="vt-log" id="vt-log">{% for line in submit_job.log %}<div>{{ line }}</div>{% endfor %}</div>
+  <div id="vt-progress-result" style="margin-top:10px"></div>
+  <p class="muted small" style="margin:8px 0 0">进度每 1.5 秒自动刷新；本任务重启后台后会丢失（内存任务），不设超时，只能手动停止。</p>
+</section>
+<script>
+(function () {
+  var root = document.getElementById('vt-progress');
+  if (!root) return;
+  var jobId = root.getAttribute('data-job');
+  var bar = document.getElementById('vt-bar'), inner = document.getElementById('vt-bar-inner');
+  var elState = document.getElementById('vt-state'), elCur = document.getElementById('vt-current');
+  var elPct = document.getElementById('vt-pct'), elLog = document.getElementById('vt-log');
+  var elElapsed = document.getElementById('vt-elapsed'), elRes = document.getElementById('vt-progress-result');
+  var btnStop = document.getElementById('vt-stop');
+  var flowEl = document.getElementById('vt-flow');
+  var elIdent = document.getElementById('vt-ident');
+
+  // 把本次提交的身份（姓名/生日/邮箱/国家/学校）固定显示在进度里，
+  // 不随滚动日志被挤掉。
+  function paintIdentity(meta) {
+    if (!elIdent) return;
+    var f = (meta && meta.submit_form) || {};
+    if (!(f.first_name || f.last_name || f.birth_date || f.email)) {
+      elIdent.hidden = true;
+      elIdent.innerHTML = '';
+      return;
+    }
+    var countryLabel = {US: '美国', JP: '日本', KZ: '哈萨克斯坦'}[f.country] || f.country || '-';
+    elIdent.hidden = false;
+    elIdent.innerHTML =
+      '<div><span class="k">姓名</span><b>' + esc((f.first_name || '') + ' ' + (f.last_name || '')) + '</b>' +
+      ' <span class="k">出生日期</span><b>' + esc(f.birth_date || '-') + '</b>' +
+      ' <span class="k">邮箱</span><b>' + esc(f.email || '-') + '</b></div>' +
+      '<div><span class="k">国家</span><b>' + esc(countryLabel) + '</b>' +
+      ' <span class="k">大学</span><b>' + esc(f.school || '-') + '</b>' +
+      ' <span class="k">邮箱账号</span><b>' + esc(meta.mailbox_id || '未选') + '</b></div>' +
+      '<div><span class="k">文件</span><b>' +
+      esc(((meta.files || []).map(function (x) { return x.name; }).join('、')) || '未选') + '</b></div>';
+  }
+  var csrf = '{{ csrf_token() }}';
+  var done = false;
+
+  // 阶段名 → 流程节点下标（顺序敏感：先匹配更具体的）
+  function stageIndex(cur) {
+    cur = cur || '';
+    if (cur.indexOf('完成上传') >= 0) return 3;
+    if (cur === '完成') return 4;
+    if (cur.indexOf('读取确认信') >= 0 || cur.indexOf('等待确认邮件') >= 0 ||
+        cur.indexOf('打开确认链接') >= 0 || cur.indexOf('等待状态推进') >= 0) return 2;
+    if (cur.indexOf('准备中') >= 0) return 0;
+    if (cur.indexOf('上传') >= 0 || cur.indexOf('保存文件') >= 0 ||
+        cur.indexOf('申请文档') >= 0 || cur.indexOf('查询验证单') >= 0) return 3;
+    if (cur.indexOf('停止') >= 0) return -1;   // 用上一次的位置
+    return 1;                                   // 其余都是身份/浏览器阶段
+  }
+
+  function paintFlow(j) {
+    if (!flowEl) return;
+    var steps = flowEl.children;
+    var meta = j.meta || {};
+    var skipIdentity = meta.want_identity === false;
+    var idx = stageIndex(j.current);
+    if (idx >= 0) flowEl.setAttribute('data-idx', idx);
+    idx = parseInt(flowEl.getAttribute('data-idx') || '0', 10);
+
+    for (var i = 0; i < steps.length; i++) {
+      var el = steps[i];
+      el.className = 'vt-step';
+      var sub = el.querySelector('.vt-s');
+      if (skipIdentity && (i === 1 || i === 2)) {
+        el.classList.add('skipped');
+        sub.textContent = '跳过';
+        continue;
+      }
+      if (j.state === 'done' || i < idx) {
+        el.classList.add('done');
+        sub.textContent = '✓ 完成';
+      } else if (i === idx) {
+        if (j.state === 'error') { el.classList.add('error'); sub.textContent = '失败'; }
+        else if (j.state === 'stopped') { el.classList.add('stopped'); sub.textContent = '已停止'; }
+        else { el.classList.add('running'); sub.textContent = j.current || '进行中'; }
+      } else {
+        sub.textContent = '待处理';
+      }
+    }
+  }
+  function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+  function paint(j) {
+    inner.style.width = (j.pct || 0) + '%';
+    elState.textContent = j.state;
+    elState.className = 'badge ' + (j.state === 'done' ? 'ok' : (j.state === 'error' || j.state === 'stopped' ? 'bad' : ''));
+    bar.className = 'vt-bar' + (j.state === 'done' ? ' done' : (j.state === 'error' || j.state === 'stopped' ? ' bad' : ''));
+    elCur.textContent = j.current || '-';
+    elPct.textContent = j.pct || 0;
+    elElapsed.textContent = '已用 ' + (j.elapsed || 0) + 's';
+    paintFlow(j);
+    paintIdentity(j.meta);
+    if (j.log && j.log.length) elLog.innerHTML = j.log.map(function (l) { return '<div>' + esc(l) + '</div>'; }).join('');
+    btnStop.style.display = (j.state === 'running') ? '' : 'none';
+    if (j.state !== 'running') {
+      done = true;
+      btnStop.style.display = 'none';
+      var r = j.result || {};
+      var msg = r.error || r.message || '';
+      elRes.innerHTML = '<div class="flash ' + (r.ok ? 'ok' : 'error') + '">' + esc((r.ok ? '完成' : '失败') + (msg ? '：' + msg : '')) + '</div>';
+    }
+  }
+  function poll() {
+    fetch('{{ url_for("verification_submit_job", job_id="__JOB__") }}'.replace('__JOB__', jobId), {credentials:'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (j.ok) paint(j); else { elState.textContent = j.state; done = true; } })
+      .catch(function () { /* 网络抖动，下一轮再试 */ })
+      .then(function () { if (!done) setTimeout(poll, 1500); });
+  }
+  btnStop.addEventListener('click', function () {
+    if (!confirm('确定停止当前提交？浏览器阶段会在下一个检查点停下，已提交到 SheerID 的步骤无法回滚。')) return;
+    btnStop.disabled = true;
+    fetch('{{ url_for("verification_submit_stop", job_id="__JOB__") }}'.replace('__JOB__', jobId),
+      {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'csrf=' + encodeURIComponent(csrf)})
+      .then(function (r) { return r.json(); })
+      .then(function () { elCur.textContent = '正在停止…'; });
+  });
+  poll();
+})();
+</script>
+{% endif %}
+
+{% if result %}
+<section class="panel vt-panel">
+  <div style="margin-bottom:10px">
+    <span class="badge {{ 'ok' if result.ok else 'bad' }}">{{ '成功' if result.ok else '失败/出错' }}</span>
+    <span class="muted small">操作：{{ result.action }} · vid=<code>{{ result.vid }}</code>
+      {% if result.route %} · 走 {{ '代理' if result.route == 'proxy' else '直连' }}{% endif %}</span>
+  </div>
+  {% if result.error %}
+  <div class="flash error" style="margin:0 0 10px">{{ result.error }}</div>
+  {% endif %}
+  {% if result.files %}
+  <div class="small" style="margin-bottom:8px">文件：{% for f in result.files %}<span class="chip">{{ f.name }} ({{ (f.size/1024)|round|int }} KB, {{ f.mime }})</span>{% endfor %}</div>
+  {% endif %}
+  {% if result.saved_dir %}<div class="muted small" style="margin-bottom:8px">本地副本：{{ result.saved_dir }}</div>{% endif %}
+  {% if result.uploaded %}
+  <table class="table" style="margin-bottom:10px">
+    <thead><tr><th>文件</th><th>S3 HTTP</th><th>结果</th></tr></thead>
+    <tbody>{% for u in result.uploaded %}<tr><td class="small">{{ u.name }}</td><td class="mono small">{{ u.http }}</td><td class="small">{{ '成功' if u.ok else '失败' }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
+  {% if result.final_step %}<div class="small" style="margin-bottom:8px">最终步骤：<code>{{ result.final_step }}</code>{% if result.redirect_url %} · <a class="link" href="{{ result.redirect_url }}">跳转链接 →</a>{% endif %}</div>{% endif %}
+  {% if result.lookup %}
+    {% set lookup = result.lookup %}
+    {% if lookup.error %}
+    <div class="flash error" style="margin:0">{{ lookup.error }}</div>
+    {% else %}
+    <div class="vt-actions" style="margin:0 0 10px">
+      <span class="badge {{ lookup.level }}">{{ lookup.step_label }}</span>
+      <span class="muted small">step=<code>{{ lookup.step }}</code> · {{ lookup.queried_at }}</span>
+      {% if lookup.local_id %}<a class="link" href="{{ url_for('verification_detail', vid=lookup.local_id) }}">本地记录 #{{ lookup.local_id }} →</a>{% endif %}
+    </div>
+    {% if lookup.errors %}
+    <table class="table" style="margin-bottom:10px">
+      <thead><tr><th>errorId</th><th>含义</th></tr></thead>
+      <tbody>{% for eid, explain in lookup.errors %}<tr><td class="mono small">{{ eid }}</td><td class="small">{{ explain or '-' }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% endif %}
+    {% if lookup.docs %}
+    <table class="table" style="margin-bottom:10px">
+      <thead><tr><th>材料</th><th>documentType</th><th>审核状态</th></tr></thead>
+      <tbody>{% for d in lookup.docs %}<tr><td>{{ d.label }}</td><td class="mono small">{{ d.type }}</td><td class="small">{{ d.status }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% endif %}
+    <div class="lookup-text small">{{ lookup.text|md_lite }}</div>
+    {% endif %}
+  {% endif %}
+  {% if result.identity %}
+  <div class="small" style="margin-bottom:8px">
+    身份提交：
+    <span class="badge {{ 'ok' if result.identity.ok else 'bad' }}">{{ 'OK' if result.identity.ok else '失败' }}</span>
+    {% if result.identity.route %}走 {{ result.identity.route }}{% endif %}
+    HTTP <code>{{ result.identity.status_code or '-' }}</code>
+    组织 ID <code>{{ result.identity.organization.id if result.identity.organization else '-' }}</code>
+    名称 <code>{{ result.identity.organization.name if result.identity.organization else '-' }}</code>
+  </div>
+  {% if result.identity.diagnostics %}
+  <details class="small" style="margin-bottom:8px">
+    <summary class="muted">浏览器诊断（表单 / Turnstile / 点击）</summary>
+    <pre class="mono vt-json">{{ result.identity.diagnostics | tojson(indent=2) }}</pre>
+  </details>
+  {% endif %}
+  {% endif %}
+  {% if result.message %}<div class="flash ok" style="margin:0 0 10px">{{ result.message }}</div>{% endif %}
+  {% if result.text or result.json %}
+  <details open>
+    <summary class="muted small">接口响应</summary>
+    <pre class="mono small vt-json">{{ result.text or (result.json | tojson(indent=2)) }}</pre>
+  </details>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title or '管理后台' }} · SheerID 机器人</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span>SheerID 后台</span>
+    </div>
+    <nav class="nav">
+      <a class="nav-root {{ 'active' if active == 'dashboard' }}" href="{{ url_for('dashboard') }}">📊 概览</a>
+
+      {% set groups = [
+        {"label": "用户与验证", "icon": "👥", "keys": ["users", "verifications", "verification-tools"], "items": [
+          ("users", "users", "👤", "用户管理"),
+          ("verifications", "verifications", "🧾", "验证记录"),
+          ("verification-tools", "verification_tools", "🛠", "验证接口工具"),
+        ]},
+        {"label": "材料与模板", "icon": "🧰", "keys": ["docs", "schools", "templates", "template-library", "reference-templates", "generator"], "items": [
+          ("generator", "generator", "⚙️", "材料生成器"),
+          ("docs", "docs_page", "📁", "生成材料"),
+          ("templates", "doc_templates", "🧩", "材料模板"),
+          ("template-library", "template_library", "🏛", "校方模板库"),
+          ("reference-templates", "reference_templates", "📄", "参考模板库"),
+          ("schools", "schools", "🏫", "学校信息"),
+        ]},
+        {"label": "数据与运维", "icon": "🛠", "keys": ["requests", "photos", "keys", "logs"], "items": [
+          ("requests", "requests_page", "🌐", "请求日志"),
+          ("photos", "photos", "🖼", "照片池"),
+          ("keys", "keys", "🔑", "卡密管理"),
+          ("logs", "logs", "📜", "运行日志"),
+        ]},
+      ] %}
+      {% for g in groups %}
+      <details class="nav-group" {% if active in g['keys'] %}open{% endif %}>
+        <summary class="nav-group-title"><span>{{ g['icon'] }} {{ g['label'] }}</span><span class="nav-caret">▾</span></summary>
+        <div class="nav-group-items">
+          {% for key, ep, icon, label in g['items'] %}
+          <a class="{{ 'active' if active == key }}" href="{{ url_for(ep) }}">{{ icon }} {{ label }}</a>
+          {% endfor %}
+        </div>
+      </details>
+      {% endfor %}
+    </nav>
+    <form class="logout-form" method="post" action="{{ url_for('logout') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <button type="submit" class="logout-btn">退出登录</button>
+    </form>
+  </aside>
+  <main class="main">
+    <header class="page-head">
+      <h1>{{ title or '管理后台' }}</h1>
+      {% block head_extra %}{% endblock %}
+    </header>
+    {% with msgs = get_flashed_messages(with_categories=true) %}
+      {% for cat, m in msgs %}
+        <div class="flash {{ cat }}">{{ m }}</div>
+      {% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+
+<div id="lightbox" class="lightbox" hidden aria-hidden="true">
+  <button class="lb-close" type="button" aria-label="关闭">×</button>
+  <button class="lb-nav lb-prev" type="button" aria-label="上一张">‹</button>
+  <div class="lb-stage"><div class="lb-content"></div></div>
+  <button class="lb-nav lb-next" type="button" aria-label="下一张">›</button>
+  <div class="lb-bar"><span class="lb-name"></span><span class="lb-count"></span></div>
+</div>
+<script>
+(function(){
+  var box = document.getElementById('lightbox');
+  if(!box) return;
+  var stage = box.querySelector('.lb-content');
+  var nameEl = box.querySelector('.lb-name');
+  var countEl = box.querySelector('.lb-count');
+  var items = [], idx = 0;
+
+  function extType(url, explicit){
+    if(explicit === 'pdf' || explicit === 'image') return explicit;
+    var u = (url || '').split('?')[0].toLowerCase();
+    return /\.pdf$/.test(u) ? 'pdf' : 'image';
+  }
+  function render(){
+    if(!items.length) return;
+    var it = items[idx];
+    stage.innerHTML = '';
+    var node;
+    if(it.type === 'pdf'){
+      node = document.createElement('iframe');
+      node.src = it.src; node.className = 'lb-frame';
+      node.setAttribute('frameborder', '0');
+    } else {
+      node = document.createElement('img');
+      node.src = it.src; node.className = 'lb-img'; node.alt = it.name || '';
+    }
+    stage.appendChild(node);
+    nameEl.textContent = it.name || '';
+    countEl.textContent = (idx + 1) + ' / ' + items.length;
+  }
+  function open(list, start){
+    items = (list || []).filter(Boolean);
+    if(!items.length) return;
+    idx = Math.max(0, Math.min(start | 0, items.length - 1));
+    box.hidden = false; box.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('lb-open');
+    render();
+  }
+  function close(){
+    box.hidden = true; box.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('lb-open');
+    stage.innerHTML = '';
+  }
+  function step(d){
+    if(!items.length) return;
+    idx = (idx + d + items.length) % items.length;
+    render();
+  }
+
+  box.querySelector('.lb-close').addEventListener('click', close);
+  box.querySelector('.lb-prev').addEventListener('click', function(e){ e.stopPropagation(); step(-1); });
+  box.querySelector('.lb-next').addEventListener('click', function(e){ e.stopPropagation(); step(1); });
+  box.addEventListener('click', function(e){ if(e.target === box || e.target.classList.contains('lb-stage')) close(); });
+  document.addEventListener('keydown', function(e){
+    if(box.hidden) return;
+    if(e.key === 'Escape') close();
+    else if(e.key === 'ArrowLeft') step(-1);
+    else if(e.key === 'ArrowRight') step(1);
+  });
+
+  function parseAttr(el, name){
+    var raw = el.getAttribute(name);
+    if(!raw) return null;
+    try { return JSON.parse(raw); } catch(e){ return null; }
+  }
+
+  document.querySelectorAll('[data-lb-gallery]').forEach(function(el){
+    var gallery = parseAttr(el, 'data-lb-gallery');
+    if(!gallery || !gallery.length) return;
+    el.addEventListener('click', function(e){ e.preventDefault(); e.stopPropagation(); open(gallery, 0); });
+  });
+
+  document.querySelectorAll('[data-lightbox]').forEach(function(container){
+    var triggers = Array.prototype.slice.call(container.querySelectorAll('.lb-item'));
+    var seen = {}, gallery = [];
+    triggers.forEach(function(tr){
+      var src = tr.getAttribute('href') || tr.getAttribute('data-src');
+      if(!src || seen[src]) return;
+      seen[src] = 1;
+      gallery.push({
+        src: src,
+        type: tr.getAttribute('data-lb-type') || extType(src),
+        name: tr.getAttribute('data-lb-name') || tr.getAttribute('title') || ''
+      });
+    });
+    triggers.forEach(function(tr){
+      tr.addEventListener('click', function(e){
+        e.preventDefault();
+        var src = tr.getAttribute('href') || tr.getAttribute('data-src');
+        var pos = 0;
+        for(var k = 0; k < gallery.length; k++){ if(gallery[k].src === src){ pos = k; break; } }
+        open(gallery, pos);
+      });
+    });
+  });
+
+  window.openLightbox = open;
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar">
+  <a class="small-btn btn" href="{{ url_for('docs_page') }}">← 返回列表</a>
+  <a class="small-btn btn" href="{{ url_for('docs_zip', name=name) }}">打包下载 zip</a>
+  <span class="muted mono">{{ name }}</span>
+  <span class="muted small">生成于 {{ mtime.strftime('%Y-%m-%d %H:%M:%S') }}</span>
+  <span class="muted small">点图片或「预览」弹窗查看，左右箭头翻页</span>
+</div>
+
+<div class="panel" data-lightbox>
+  <h2>文件（{{ files|length }}）</h2>
+  <ul class="files">
+    {% for f in files %}
+    {% set furl = url_for('docs_file', name=name + '/' + f.name) %}
+    <li>
+      <div class="actions">
+        <span class="mono">{{ f.name }}</span>
+        <span class="muted small">{{ (f.size / 1024)|round(1) }} KB</span>
+        <a class="small-btn btn lb-item" href="{{ furl }}"
+           data-lb-type="{{ 'pdf' if f.is_pdf else 'image' }}" data-lb-name="{{ f.name }}">预览</a>
+        <a class="small-btn btn" href="{{ furl }}?download=1">下载</a>
+      </div>
+      {% if f.is_image %}
+      <div class="thumb">
+        <a class="lb-item" href="{{ furl }}" data-lb-type="image" data-lb-name="{{ f.name }}">
+          <img src="{{ furl }}" alt="{{ f.name }}">
+        </a>
+      </div>
+      {% elif f.is_pdf %}
+      <div class="thumb muted small">PDF 文件，点「预览」在弹窗内翻页</div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endblock %}

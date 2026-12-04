@@ -41,9 +41,18 @@ ENV/
 *.sqlite
 *.sqlite3
 
+# Local portable MariaDB (tools/bootstrap_localdb.py) — ~520 MB, never commit
+.localdb/
+
+# Generated seal previews (rebuilt by the /template-library page)
+admin_web/static/generated/
+
 # Logs
 *.log
 logs/
+
+# Generated verification documents (local copies for admin review)
+data/
 
 # Environment Variables
 .env
@@ -75,3 +84,17 @@ Thumbs.db
 *.swp
 test_*.png
 test_*.pdf
+
+# Local scratch / debug artifacts (not part of the app)
+_chunk_*.js
+_flow_shot.png
+_imap_probe.py
+_probe_anchors.py
+_smoke_*.py
+_tmp_*.py
+
+# Generated sample outputs (rebuilt by tests / preview pages)
+one-verify-tool/test_output/
+
+# Root scratch scripts
+/_*.py

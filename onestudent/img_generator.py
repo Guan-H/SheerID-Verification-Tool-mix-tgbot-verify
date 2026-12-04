@@ -15,21 +15,55 @@ Document Types:
 import random
 import sys
 import os
+import textwrap
 from datetime import datetime, timedelta
 from io import BytesIO
 from typing import List, Tuple
+from pathlib import Path
+import hashlib
 
 # Add parent directory for utils imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 try:
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw, ImageFont, ImageOps
 except ImportError:
     raise RuntimeError("Pillow required: pip install Pillow")
 
 from .student_info import StudentInfo
+
+_CJK_FONT_NAMES = ("msyh.ttc", "simhei.ttf", "YuGothM.ttc", "meiryo.ttc",
+                   "msgothic.ttc", "NotoSansSC-VF.ttf")
+
+
+def _cjk_font_path():
+    """找一个支持中日文的系统字体；arial 没 CJK 字形，日文/中文会显示成方块。"""
+    fonts_dir = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+    for name in _CJK_FONT_NAMES:
+        path = os.path.join(fonts_dir, name)
+        if os.path.exists(path):
+            return path
+    return None
+
+
+def _load_font(name: str, size: int):
+    """优先用中日文字体（同时含拉丁字形），找不到再退回原来的 arial。"""
+    cjk = _cjk_font_path()
+    if cjk:
+        try:
+            return ImageFont.truetype(cjk, size)
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        return ImageFont.truetype(name, size)
+    except Exception:  # noqa: BLE001
+        return ImageFont.load_default()
 from .name_generator import get_random_courses, get_document_date, generate_realistic_gpa
 from utils.image_effects import apply_advanced_realism
+
+# Optional student photo pool for ID cards: data/photos/*.jpg|jpeg|png
+PHOTO_DIR = Path(__file__).resolve().parent.parent / "data" / "photos"
+PHOTO_EXTS = {".jpg", ".jpeg", ".png"}
 
 
 def _image_to_pdf(img: Image.Image) -> bytes:
@@ -45,6 +79,107 @@ def _image_to_pdf(img: Image.Image) -> bytes:
         img = img.convert('RGB')
     img.save(buf, format='PDF', resolution=100.0)
     return buf.getvalue()
+
+
+def _photo_pool() -> List[Path]:
+    """List candidate student photos from data/photos/ (jpg/jpeg/png)."""
+    try:
+        if not PHOTO_DIR.is_dir():
+            return []
+        return sorted(
+            p for p in PHOTO_DIR.iterdir()
+            if p.is_file() and p.suffix.lower() in PHOTO_EXTS
+        )
+    except Exception:
+        return []
+
+
+def _draw_photo_box(
+    img: Image.Image,
+    box: Tuple[int, int, int, int],
+    seed: str,
+) -> None:
+    """Fill the ID-card photo slot.
+
+    Picks a stable photo from data/photos/ (seeded by the student identity so
+    the same student always gets the same face); falls back to a neutral
+    silhouette avatar when the pool is empty or the photo cannot be read.
+    """
+    x0, y0, x1, y1 = box
+    size = (x1 - x0, y1 - y0)
+    pool = _photo_pool()
+
+    if pool:
+        digest = hashlib.md5(seed.encode("utf-8", "ignore")).digest()
+        path = pool[digest[0] % len(pool)]
+        try:
+            photo = ImageOps.fit(Image.open(path).convert("RGB"), size, Image.LANCZOS)
+            img.paste(photo, (x0, y0))
+        except Exception as e:
+            print(f"Warning: could not use photo {path}: {e}")
+            pool = []
+
+    if not pool:
+        # Neutral silhouette avatar instead of a blank "PHOTO" placeholder
+        layer = Image.new("RGB", size, (228, 231, 238))
+        d = ImageDraw.Draw(layer)
+        w, h = size
+        cx = w // 2
+        head_r = int(w * 0.21)
+        d.ellipse(
+            [cx - head_r, int(h * 0.16), cx + head_r, int(h * 0.16) + head_r * 2],
+            fill=(168, 173, 182),
+        )
+        d.ellipse(
+            [cx - int(w * 0.40), int(h * 0.60), cx + int(w * 0.40), int(h * 0.60) + int(h * 0.75)],
+            fill=(168, 173, 182),
+        )
+        img.paste(layer, (x0, y0))
+
+    ImageDraw.Draw(img).rectangle(box, outline=(100, 100, 100), width=2)
+
+
+def _english_school_name(school_name: str) -> str:
+    """返回学校英文名（配置里通常把英文名放在 aliases），用于材料双语显示。"""
+    target = (school_name or "").strip()
+    if not target:
+        return ""
+    if target.isascii():
+        return target
+    try:
+        from .config import REGIONS
+
+        for pool in REGIONS.values():
+            for org in pool:
+                if org.get("name") == target:
+                    for alias in org.get("aliases") or []:
+                        if str(alias).isascii():
+                            return str(alias)
+    except Exception:  # noqa: BLE001
+        pass
+    return ""
+
+
+def _term_dates(student_info: StudentInfo) -> str:
+    """当前学期的大致起止日期（满足 SheerID『当前学期/学年日期』的要求）。"""
+    season = (student_info.semester or "").upper()
+    try:
+        year = int(student_info.year)
+    except Exception:  # noqa: BLE001
+        return ""
+    if "SPRING" in season:
+        return f"January 12, {year} - May 8, {year}"
+    if "SUMMER" in season:
+        return f"May 18, {year} - August 7, {year}"
+    return f"August 24, {year} - December 18, {year}"
+
+
+def _school_display(student_info: StudentInfo) -> str:
+    """日文/中文校名 + 英文名的双语显示。"""
+    english = _english_school_name(student_info.school_name)
+    if english and english.upper() != student_info.school_name.upper():
+        return f"{student_info.school_name} ({english})"
+    return student_info.school_name
 
 
 def generate_tuition_receipt(student_info: StudentInfo) -> bytes:
@@ -63,17 +198,17 @@ def generate_tuition_receipt(student_info: StudentInfo) -> bytes:
     secondary_color = student_info.secondary_color
     
     today = datetime.now()
-    invoice_date = (today - timedelta(days=random.randint(5, 30))).strftime("%B %d, %Y")
-    due_date = (today + timedelta(days=random.randint(14, 45))).strftime("%B %d, %Y")
+    invoice_date = (today - timedelta(days=3)).strftime("%B %d, %Y")
+    due_date = (today + timedelta(days=30)).strftime("%B %d, %Y")
     invoice_num = f"INV-{student_info.year}{random.randint(100000, 999999)}"
     
     try:
-        font_header = ImageFont.truetype("arial.ttf", 28)
-        font_title = ImageFont.truetype("arial.ttf", 20)
-        font_text = ImageFont.truetype("arial.ttf", 14)
-        font_bold = ImageFont.truetype("arialbd.ttf", 14)
-        font_small = ImageFont.truetype("arial.ttf", 11)
-        font_large_bold = ImageFont.truetype("arialbd.ttf", 24)
+        font_header = _load_font("arial.ttf", 28)
+        font_title = _load_font("arial.ttf", 20)
+        font_text = _load_font("arial.ttf", 14)
+        font_bold = _load_font("arialbd.ttf", 14)
+        font_small = _load_font("arial.ttf", 11)
+        font_large_bold = _load_font("arialbd.ttf", 24)
     except:
         font_header = font_title = font_text = font_bold = font_small = font_large_bold = ImageFont.load_default()
     
@@ -146,21 +281,24 @@ def generate_tuition_receipt(student_info: StudentInfo) -> bytes:
     # Payment status - mostly PAID
     y += 50
     draw.rectangle([(50, y), (w-50, y+40)], fill=(230, 250, 230), outline=(0, 150, 0), width=2)
-    draw.text((w//2, y+20), "✓ PAID IN FULL", fill=(0, 120, 0), font=font_large_bold, anchor="mm")
-    pay_date = (today - timedelta(days=random.randint(1, 20))).strftime("%B %d, %Y")
+    check_x = w // 2 - 118
+    draw.line([(check_x, y + 22), (check_x + 10, y + 31), (check_x + 27, y + 12)], fill=(0, 120, 0), width=4)
+    draw.text((w//2 + 14, y + 20), "PAID IN FULL", fill=(0, 120, 0), font=font_large_bold, anchor="mm")
+    pay_date = (today - timedelta(days=1)).strftime("%B %d, %Y")
     y += 50
     draw.text((w//2, y), f"Payment received on {pay_date}", fill=(0, 100, 0), font=font_text, anchor="mm")
     
     # Enrollment confirmation
     y += 40
-    draw.rectangle([(50, y), (w-50, y+50)], fill=(240, 250, 240), outline=(0, 100, 0), width=1)
-    draw.text((w//2, y+15), "ENROLLMENT STATUS: CURRENTLY ENROLLED", fill=(0, 100, 0), font=font_bold, anchor="mm")
-    draw.text((w//2, y+35), f"{student_info.semester} SEMESTER {student_info.year}", fill=(0, 80, 0), font=font_text, anchor="mm")
+    draw.rectangle([(50, y), (w-50, y+70)], fill=(240, 250, 240), outline=(0, 100, 0), width=1)
+    draw.text((w//2, y+16), "ENROLLMENT STATUS: CURRENTLY ENROLLED", fill=(0, 100, 0), font=font_bold, anchor="mm")
+    draw.text((w//2, y+38), f"{student_info.semester} SEMESTER {student_info.year}", fill=(0, 80, 0), font=font_text, anchor="mm")
+    draw.text((w//2, y+57), f"Term Dates: {_term_dates(student_info)}", fill=(0, 80, 0), font=font_text, anchor="mm")
     
     # Footer
     draw.line([(50, h-100), (w-50, h-100)], fill=(200, 200, 200), width=1)
-    draw.text((w//2, h-75), f"This statement is an official document of {student_info.school_name}", fill=(100, 100, 100), font=font_small, anchor="mm")
-    draw.text((w//2, h-55), f"Generated on {today.strftime('%B %d, %Y')} | For academic year {student_info.academic_year}", fill=(100, 100, 100), font=font_small, anchor="mm")
+    draw.text((w//2, h-75), f"This statement is an official document of {_school_display(student_info)}", fill=(100, 100, 100), font=font_small, anchor="mm")
+    draw.text((w//2, h-55), f"Issued: {today.strftime('%B %d, %Y')} | Academic Year {student_info.academic_year}", fill=(100, 100, 100), font=font_small, anchor="mm")
     draw.text((w//2, h-35), f"Questions? Contact {student_info.portal_name}", fill=(100, 100, 100), font=font_small, anchor="mm")
     
     return _image_to_pdf(img)
@@ -176,14 +314,14 @@ def generate_academic_transcript(student_info: StudentInfo) -> bytes:
     draw = ImageDraw.Draw(img)
     
     primary_color = student_info.primary_color
-    today = get_document_date()
+    today = datetime.now().strftime("%Y-%m-%d")
     
     try:
-        font_header = ImageFont.truetype("arial.ttf", 32)
-        font_title = ImageFont.truetype("arial.ttf", 24)
-        font_text = ImageFont.truetype("arial.ttf", 16)
-        font_bold = ImageFont.truetype("arialbd.ttf", 16)
-        font_small = ImageFont.truetype("arial.ttf", 12)
+        font_header = _load_font("arial.ttf", 32)
+        font_title = _load_font("arial.ttf", 24)
+        font_text = _load_font("arial.ttf", 16)
+        font_bold = _load_font("arialbd.ttf", 16)
+        font_small = _load_font("arial.ttf", 12)
     except:
         font_header = font_title = font_text = font_bold = font_small = ImageFont.load_default()
     
@@ -205,13 +343,14 @@ def generate_academic_transcript(student_info: StudentInfo) -> bytes:
     y += 30
     draw.text((50, y), f"Student ID: {student_info.student_id}", fill=(0, 0, 0), font=font_text)
     draw.text((w-300, y), f"Date of Birth: {student_info.birth_date}", fill=(0, 0, 0), font=font_text)
-    y += 40
+    y += 52
     
     # Current Enrollment Status
-    draw.rectangle([(50, y), (w-50, y+50)], fill=(230, 245, 230), outline=(0, 100, 0), width=2)
+    draw.rectangle([(50, y), (w-50, y+72)], fill=(230, 245, 230), outline=(0, 100, 0), width=2)
     draw.text((w//2, y+15), "ENROLLMENT STATUS: CURRENTLY ENROLLED", fill=(0, 100, 0), font=font_bold, anchor="mm")
     draw.text((w//2, y+38), f"{student_info.semester} SEMESTER {student_info.year}", fill=(0, 80, 0), font=font_bold, anchor="mm")
-    y += 75
+    draw.text((w//2, y+58), f"Term Dates: {_term_dates(student_info)}", fill=(0, 80, 0), font=font_text, anchor="mm")
+    y += 100
     
     # Current semester courses
     draw.text((50, y), f"{student_info.semester} {student_info.year} - Course Schedule", font=font_bold, fill=primary_color)
@@ -251,9 +390,9 @@ def generate_academic_transcript(student_info: StudentInfo) -> bytes:
     
     # Footer
     draw.line([(50, h-100), (w-50, h-100)], fill=(200, 200, 200), width=1)
-    draw.text((w//2, h-70), f"This is an official document of {student_info.school_name}", fill=(100, 100, 100), font=font_small, anchor="mm")
-    draw.text((w//2, h-50), f"Generated on {today} | Valid for verification purposes", fill=(100, 100, 100), font=font_small, anchor="mm")
-    draw.text((w//2, h-30), "This document is electronically generated and valid without signature.", fill=(150, 150, 150), font=font_small, anchor="mm")
+    draw.text((w//2, h-70), f"Office of the Registrar · {_school_display(student_info)}", fill=(100, 100, 100), font=font_small, anchor="mm")
+    draw.text((w//2, h-50), f"Issued {today} · Academic Year {student_info.academic_year}", fill=(100, 100, 100), font=font_small, anchor="mm")
+    draw.text((w//2, h-30), "Authentication inquiries may be directed to the Office of the Registrar.", fill=(150, 150, 150), font=font_small, anchor="mm")
     
     # Apply realism effects
     buf = BytesIO()
@@ -274,11 +413,11 @@ def generate_student_id_card(student_info: StudentInfo) -> bytes:
     primary_color = student_info.primary_color
     
     try:
-        font_lg = ImageFont.truetype("arial.ttf", 24)
-        font_md = ImageFont.truetype("arial.ttf", 16)
-        font_sm = ImageFont.truetype("arial.ttf", 12)
-        font_bold = ImageFont.truetype("arialbd.ttf", 18)
-        font_name = ImageFont.truetype("arialbd.ttf", 22)
+        font_lg = _load_font("arial.ttf", 24)
+        font_md = _load_font("arial.ttf", 16)
+        font_sm = _load_font("arial.ttf", 12)
+        font_bold = _load_font("arialbd.ttf", 18)
+        font_name = _load_font("arialbd.ttf", 22)
     except:
         font_lg = font_md = font_sm = font_bold = font_name = ImageFont.load_default()
     
@@ -291,9 +430,8 @@ def generate_student_id_card(student_info: StudentInfo) -> bytes:
     draw.rectangle([(w-130, 85), (w-10, 115)], fill=(0, 100, 0), outline=(0, 80, 0))
     draw.text((w-70, 100), f"AY {student_info.academic_year}", fill=(255, 255, 255), font=font_sm, anchor="mm")
     
-    # Photo placeholder
-    draw.rectangle([(25, 95), (155, 260)], outline=(100, 100, 100), width=2, fill=(230, 230, 235))
-    draw.text((90, 175), "PHOTO", fill=(150, 150, 150), font=font_md, anchor="mm")
+    # Photo slot: data/photos/*.jpg when available, otherwise a silhouette avatar
+    _draw_photo_box(img, (25, 95, 155, 260), f"{student_info.full_name}|{student_info.student_id}")
     
     # Student Info - CONSISTENT from StudentInfo
     x_info = 175
@@ -329,12 +467,108 @@ def generate_student_id_card(student_info: StudentInfo) -> bytes:
             draw.rectangle([(x, 350), (x + bar_width, 390)], fill=(0, 0, 0))
     
     # Card number with CONSISTENT student_id
+    english_name = _english_school_name(student_info.school_name)
+    if english_name and english_name.upper() != student_info.school_name.upper():
+        draw.text((20, 408), english_name, fill=(120, 120, 120), font=font_sm, anchor="lm")
     draw.text((w//2, 408), f"Card ID: {student_info.student_id[-6:]}", fill=(120, 120, 120), font=font_sm, anchor="mm")
     
     # Apply effects
     buf = BytesIO()
     img.save(buf, format="PNG")
     return apply_advanced_realism(buf.getvalue())
+
+
+def generate_enrollment_letter(student_info: StudentInfo) -> bytes:
+    """生成『在读证明 / Verification of Enrollment』(PDF)。
+
+    直接覆盖 SheerID 文档审核的三条硬性要求：全名、学校全称（含英文名）、
+    当前学期/学年与日期（学期起止 + 签发日期在 90 天内）。
+    """
+    w, h = 850, 1100
+    img = Image.new("RGB", (w, h), (255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    primary = student_info.primary_color
+    today = datetime.now()
+
+    font_school = _load_font("arial.ttf", 26)
+    font_sub = _load_font("arial.ttf", 14)
+    font_title = _load_font("arialbd.ttf", 22)
+    font_text = _load_font("arial.ttf", 15)
+    font_bold = _load_font("arialbd.ttf", 15)
+    font_small = _load_font("arial.ttf", 12)
+
+    # Letterhead
+    draw.rectangle([(0, 0), (w, 108)], fill=primary)
+    draw.text((w // 2, 42), _school_display(student_info).upper(), fill=(255, 255, 255), font=font_school, anchor="mm")
+    draw.text((w // 2, 82), f"OFFICE OF THE REGISTRAR · {student_info.portal_name}", fill=(214, 226, 245), font=font_sub, anchor="mm")
+
+    # Title + issue date
+    draw.text((w // 2, 165), "VERIFICATION OF ENROLLMENT", fill=primary, font=font_title, anchor="mm")
+    draw.line([(60, 190), (w - 60, 190)], fill=primary, width=2)
+    draw.text((w - 60, 215), f"Date Issued: {today:%B %d, %Y}", fill=(0, 0, 0), font=font_text, anchor="rm")
+
+    # Salutation + body
+    y = 250
+    draw.text((60, y), "To Whom It May Concern:", fill=(0, 0, 0), font=font_bold)
+    y += 34
+    body = (
+        f"This letter certifies that {student_info.full_name} (Student ID: {student_info.student_id}; "
+        f"Date of Birth: {student_info.birth_date}) is currently enrolled as a full-time student at "
+        f"{_school_display(student_info)} for the {student_info.semester} {student_info.year} term "
+        f"(Term Dates: {_term_dates(student_info)}) of the {student_info.academic_year} academic year."
+    )
+    for line in textwrap.wrap(body, width=86):
+        draw.text((60, y), line, fill=(0, 0, 0), font=font_text)
+        y += 26
+
+    # Enrollment details table
+    y += 20
+    rows = [
+        ("Student Name", student_info.full_name),
+        ("Student ID", student_info.student_id),
+        ("Institution", _school_display(student_info)),
+        ("Enrollment Status", "Currently Enrolled (Full-Time)"),
+        ("Academic Year", student_info.academic_year),
+        ("Current Term", f"{student_info.semester} {student_info.year}"),
+        ("Term Dates", _term_dates(student_info)),
+        ("Date Issued", f"{today:%B %d, %Y}"),
+    ]
+    box_top = y
+    draw.rectangle([(60, box_top), (w - 60, box_top + 30)], fill=(240, 245, 255))
+    draw.text((w // 2, box_top + 15), "ENROLLMENT DETAILS", fill=primary, font=font_bold, anchor="mm")
+    y += 40
+    for label, value in rows:
+        draw.text((80, y), f"{label}:", fill=(80, 80, 80), font=font_text)
+        draw.text((300, y), value, fill=(0, 0, 0), font=font_text)
+        y += 27
+    draw.rectangle([(60, box_top), (w - 60, y + 4)], outline=(200, 200, 200), width=1)
+
+    # Closing statement
+    y += 40
+    closing = (
+        "This verification is issued at the student's request to confirm current enrollment status "
+        "for the purpose of establishing eligibility for student offers and benefits."
+    )
+    for line in textwrap.wrap(closing, width=86):
+        draw.text((60, y), line, fill=(0, 0, 0), font=font_text)
+        y += 26
+
+    # Signature block
+    y = 880
+    draw.line([(60, y), (280, y)], fill=(0, 0, 0), width=1)
+    draw.text((60, y + 10), "Registrar's Office", fill=(0, 0, 0), font=font_bold)
+    draw.text((60, y + 34), _school_display(student_info), fill=(0, 0, 0), font=font_text)
+    draw.text((60, y + 58), f"Office of the Registrar · {student_info.school_domain}", fill=(110, 110, 110), font=font_small)
+
+    # Footer
+    draw.line([(60, h - 90), (w - 60, h - 90)], fill=(200, 200, 200), width=1)
+    draw.text((w // 2, h - 66), f"Official enrollment verification issued by {_school_display(student_info)}", fill=(110, 110, 110), font=font_small, anchor="mm")
+    draw.text((w // 2, h - 46), f"Issued {today:%B %d, %Y} · Valid for the {student_info.academic_year} academic year", fill=(110, 110, 110), font=font_small, anchor="mm")
+
+    buf = BytesIO()
+    img.save(buf, format="PNG")
+    realistic = Image.open(BytesIO(apply_advanced_realism(buf.getvalue())))
+    return _image_to_pdf(realistic)
 
 
 def generate_all_documents(student_info: StudentInfo) -> List[Tuple[bytes, str, str]]:
@@ -347,6 +581,28 @@ def generate_all_documents(student_info: StudentInfo) -> List[Tuple[bytes, str, 
     Returns:
         List of tuples: (doc_bytes, filename, mime_type)
     """
+    # Japanese universities need JP-localized documents (JPY, 前期/後期, 在学証明書).
+    # US-style docs for a Japanese school were flagged as DOCUMENT_LIKELY_FRAUD by SheerID.
+    try:
+        from .jp_documents import generate_jp_documents, is_japanese_document
+
+        if is_japanese_document(student_info.school_name, getattr(student_info, "school_domain", "")):
+            return generate_jp_documents(student_info)
+    except Exception as _jp_error:  # noqa: BLE001
+        print(f"Warning: JP document generation failed, falling back to US set: {_jp_error}")
+
+    # Indian universities need IN-localized documents (INR, Odd/Even Semester,
+    # Bonafide Certificate, Grade Card, Fee Receipt). US-style docs (TouchNet
+    # receipt / FALL 2026 / USD) for an Indian school are the same tell that got
+    # the JP set rejected.
+    try:
+        from .in_documents import generate_in_documents, is_indian_document
+
+        if is_indian_document(student_info.school_name, getattr(student_info, "school_domain", "")):
+            return generate_in_documents(student_info)
+    except Exception as _in_error:  # noqa: BLE001
+        print(f"Warning: IN document generation failed, falling back to US set: {_in_error}")
+
     documents = []
     
     # 1. Tuition Receipt (PDF) - HIGHEST SUCCESS RATE, upload first
@@ -360,7 +616,11 @@ def generate_all_documents(student_info: StudentInfo) -> List[Tuple[bytes, str, 
     # 3. Student ID Card (PNG)
     id_card_bytes = generate_student_id_card(student_info)
     documents.append((id_card_bytes, "student_id_card.png", "image/png"))
-    
+
+    # 4. Enrollment Verification Letter (PDF) - 直接覆盖审核要求：全名/校名/学期起止/签发日期
+    letter_bytes = generate_enrollment_letter(student_info)
+    documents.append((letter_bytes, "enrollment_verification.pdf", "application/pdf"))
+
     return documents
 
 

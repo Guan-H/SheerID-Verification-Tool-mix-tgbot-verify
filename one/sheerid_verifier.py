@@ -1,4 +1,5 @@
 """SheerID 学生验证主程序"""
+import os
 import re
 import random
 import logging
@@ -9,7 +10,22 @@ from typing import Dict, Optional, Tuple
 
 from . import config
 from .name_generator import NameGenerator, generate_birth_date
-from .img_generator import generate_image, generate_psu_email
+from .img_generator import generate_image, generate_psu_email, DocumentType
+
+# one/img_generator.py 已在导入时把仓库根目录塞进 sys.path，这里沿用同一顺序：
+# 若被当作包导入（from one.sheerid_verifier import ...），先补一次根目录。
+sys_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if sys_root not in __import__("sys").path:
+    __import__("sys").path.insert(0, sys_root)
+from utils.document_templates import generate_university_email
+
+#: SheerID 申报的 organization 与文档机构必须一致。config.SCHOOLS 里 8 个条目
+#: 全是 Penn State 校区（org id 沿用 IPEDS），所以全部映射到注册表里的 'psu'。
+SCHOOL_UNIVERSITY = {sid: "psu" for sid in config.SCHOOLS}
+
+#: 提交的文档类型。固定为“在读证明”：SheerID 的文档清单要求能看到 姓名+学校+
+#: 当前学期注册状态，在读证明是三者同时具备的最小凭据；选课单次之，学费单最弱。
+DOC_TYPE = DocumentType.ENROLLMENT_VERIFICATION
 
 # 配置日志
 logging.basicConfig(
@@ -64,9 +80,22 @@ class SheerIDVerifier:
 
     @staticmethod
     def parse_verification_id(url: str) -> Optional[str]:
-        match = re.search(r"verificationId=([a-f0-9]{24})", url, re.IGNORECASE)
-        if match:
-            return match.group(1)
+        """从 SheerID 链接里取 verificationId。
+
+        原正则只认 24 位 hex，形态一变就失败。现在：优先取 verificationId 参数，
+        其次退回到 /verify/<programId>/ 后面任何 16–64 位标识。
+        """
+        if not url:
+            return None
+        m = re.search(r"verificationId=([A-Za-z0-9_-]{8,64})", url, re.IGNORECASE)
+        if m:
+            return m.group(1)
+        m = re.search(r"/verify/([A-Za-z0-9_-]{8,64})", url, re.IGNORECASE)
+        if m:
+            return m.group(1)
+        bare = url.strip()
+        if re.fullmatch(r"[A-Za-z0-9_-]{8,64}", bare):
+            return bare
         return None
 
     def _sheerid_request(
@@ -84,9 +113,25 @@ class SheerIDVerifier:
         }
 
         try:
-            response = self.http_client.request(
-                method=method, url=url, json=body, headers=headers
-            )
+            last_exc = None
+            for attempt in range(3):
+                try:
+                    response = self.http_client.request(
+                        method=method, url=url, json=body, headers=headers
+                    )
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    # 轮询期间的瞬时 SSL/连接抖动不该让整个流程崩掉
+                    last_exc = exc
+                    if attempt == 2:
+                        raise
+                    logger.warning(
+                        f"SheerID 请求抖动，重试 {attempt + 1}/3: "
+                        f"{type(exc).__name__}: {exc}"
+                    )
+                    time.sleep(2 * (attempt + 1))
+            else:  # pragma: no cover
+                raise last_exc  # type: ignore[misc]
             try:
                 data = response.json()
             except Exception:
@@ -127,9 +172,12 @@ class SheerIDVerifier:
 
             school_id = school_id or config.DEFAULT_SCHOOL_ID
             school = config.SCHOOLS[school_id]
+            uni_key = SCHOOL_UNIVERSITY.get(school_id, "psu")
 
             if not email:
-                email = generate_psu_email(first_name, last_name)
+                # 必须是申报机构的域名。旧实现是 generate_psu_email() →
+                # 固定 'mit' → jsmith@mit.edu，既与 PSU 不符、又对同一姓名永远相同。
+                email = generate_university_email(first_name, last_name, uni_key)
             if not birth_date:
                 birth_date = generate_birth_date()
 
@@ -139,11 +187,16 @@ class SheerIDVerifier:
             logger.info(f"生日: {birth_date}")
             logger.info(f"验证 ID: {self.verification_id}")
 
-            # 生成学生证 PNG
-            logger.info("步骤 1/4: 生成学生证 PNG...")
-            img_data = generate_image(first_name, last_name, school_id)
+            # 生成文档 PNG
+            # 显式指定文档类型：随机类型 = 随机失败模式，且上传名必须与内容一致
+            # （旧实现固定文件名 student_card.png，内容却是选课单/学费单/在读证明）。
+            logger.info("步骤 1/4: 生成文档 PNG...")
+            doc_type = DOC_TYPE
+            img_data = generate_image(first_name, last_name, school_id, doc_type=doc_type,
+                                      university_key=uni_key)
             file_size = len(img_data)
-            logger.info(f"✅ PNG 大小: {file_size / 1024:.2f}KB")
+            upload_name = f"{doc_type.value}.png"
+            logger.info(f"✅ PNG 大小: {file_size / 1024:.2f}KB  文件={upload_name}  文档机构={uni_key}")
 
             # 提交学生信息
             logger.info("步骤 2/4: 提交学生信息...")
@@ -199,7 +252,7 @@ class SheerIDVerifier:
             logger.info("步骤 4/4: 请求并上传文档...")
             step4_body = {
                 "files": [
-                    {"fileName": "student_card.png", "mimeType": "image/png", "fileSize": file_size}
+                    {"fileName": upload_name, "mimeType": "image/png", "fileSize": file_size}
                 ]
             }
             step4_data, step4_status = self._sheerid_request(
@@ -236,6 +289,28 @@ class SheerIDVerifier:
         except Exception as e:
             logger.error(f"❌ 验证失败: {e}")
             return {"success": False, "message": str(e), "verification_id": self.verification_id}
+
+
+    def poll_status(self, attempts: int = 12, interval: float = 10.0) -> Dict:
+        """轮询验证状态，直到终态或次数用尽。
+
+        原实现提交完就返回「等待审核」，调用方永远不知道结果。补上
+        GET /rest/v2/verification/{id}：把 currentStep / errorIds / rewardCode
+        原样带回，用于区分 pending（转人工）与 error（被拒）。
+        """
+        url = f"{config.SHEERID_BASE_URL}/rest/v2/verification/{self.verification_id}"
+        history = []
+        terminal = {"success", "error", "reward", "complete"}
+        step = None
+        for i in range(max(1, attempts)):
+            data, status = self._sheerid_request("GET", url)
+            step = data.get("currentStep") if isinstance(data, dict) else None
+            history.append({"http": status, "step": step})
+            if step in terminal:
+                return {"final": True, "step": step, "data": data, "history": history}
+            if i + 1 < attempts:
+                time.sleep(interval)
+        return {"final": False, "step": step, "data": {}, "history": history}
 
 
 def main():

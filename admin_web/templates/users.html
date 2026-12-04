@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block content %}
+<form class="toolbar" method="get" action="{{ url_for('users') }}">
+  <input type="text" name="q" value="{{ q }}" placeholder="搜索用户ID / 用户名 / 昵称">
+  <button type="submit">搜索</button>
+  <span class="muted small">共 {{ total }} 个用户</span>
+</form>
+
+<section class="panel">
+  <table class="table">
+    <thead>
+      <tr><th>用户ID</th><th>用户名</th><th>昵称</th><th>积分</th><th>状态</th><th>验证</th><th>最近验证</th><th>注册时间</th><th>操作</th></tr>
+    </thead>
+    <tbody>
+      {% for u in users %}
+      <tr>
+        <td class="mono">{{ u.user_id }}</td>
+        <td>{{ ('@' ~ u.username) if u.username else '-' }}</td>
+        <td>{{ u.full_name or '-' }}</td>
+        <td class="mono">{{ u.balance }}</td>
+        <td>
+          {% if u.is_blocked %}<span class="badge bad">已拉黑</span>
+          {% else %}<span class="badge ok">正常</span>{% endif %}
+        </td>
+        <td class="mono">{{ u.verify_count }}</td>
+        <td class="mono small">{{ u.last_verify or '-' }}</td>
+        <td class="mono small">{{ u.created_at }}</td>
+        <td class="actions">
+          <form method="post" action="{{ url_for('user_balance', uid=u.user_id) }}" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+            <input type="hidden" name="q" value="{{ q }}">
+            <input type="number" name="amount" value="10" class="num" title="正数加分，负数扣分">
+            <button type="submit">调分</button>
+          </form>
+          <form method="post" action="{{ url_for('user_block', uid=u.user_id) }}" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+            <input type="hidden" name="q" value="{{ q }}">
+            <input type="hidden" name="action" value="{{ 'unblock' if u.is_blocked else 'block' }}">
+            <button type="submit" class="{{ 'secondary' if u.is_blocked }}">{{ '取消拉黑' if u.is_blocked else '拉黑' }}</button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="9" class="muted">没有匹配的用户</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% if pages > 1 %}
+  <div class="pager">
+    {% if page > 1 %}<a href="{{ url_for('users', q=q, page=page-1) }}">‹ 上一页</a>{% endif %}
+    <span>第 {{ page }} / {{ pages }} 页</span>
+    {% if page < pages %}<a href="{{ url_for('users', q=q, page=page+1) }}">下一页 ›</a>{% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

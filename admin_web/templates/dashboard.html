@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="cards">
+  <div class="card">
+    <div class="card-label">用户总数</div>
+    <div class="card-value">{{ stats.users }}</div>
+    <div class="card-sub">今日新增 {{ stats.users_today }}</div>
+  </div>
+  <div class="card">
+    <div class="card-label">验证总次数</div>
+    <div class="card-value">{{ stats.verifications }}</div>
+    <div class="card-sub">今日 {{ stats.verifications_today }}</div>
+  </div>
+  <div class="card ok">
+    <div class="card-label">成功</div>
+    <div class="card-value">{{ stats.success }}</div>
+    <div class="card-sub">成功率
+      {% if stats.verifications %}{{ "%.1f"|format(stats.success / stats.verifications * 100) }}%{% else %}-{% endif %}
+    </div>
+  </div>
+  <div class="card bad">
+    <div class="card-label">失败</div>
+    <div class="card-value">{{ stats.failed }}</div>
+    <div class="card-sub">含主动/风控拒绝</div>
+  </div>
+  <div class="card">
+    <div class="card-label">用户积分总额</div>
+    <div class="card-value">{{ stats.credits }}</div>
+    <div class="card-sub">卡密 {{ stats.key_count }} 张</div>
+  </div>
+  <div class="card">
+    <div class="card-label">照片池</div>
+    <div class="card-value">{{ stats.photos }}</div>
+    <div class="card-sub">材料目录 {{ stats.doc_dirs }}</div>
+  </div>
+</div>
+
+<section class="panel">
+  <h2>最近验证记录</h2>
+  {% if recent %}
+  <table class="table">
+    <thead><tr><th>#</th><th>用户</th><th>类型</th><th>状态</th><th>时间</th><th></th></tr></thead>
+    <tbody>
+      {% for r in recent %}
+      <tr>
+        <td>{{ r.id }}</td>
+        <td>{{ r.user_id }}</td>
+        <td>{{ type_name(r.verification_type) }}</td>
+        <td><span class="badge {{ 'ok' if r.status == 'success' else 'bad' }}">{{ r.status }}</span></td>
+        <td class="mono">{{ r.created_at }}</td>
+        <td><a class="link" href="{{ url_for('verification_detail', vid=r.id) }}">详情 →</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">还没有验证记录</p>
+  {% endif %}
+</section>
+
+<p class="muted small">
+  {% if last_log %}机器人日志最后写入：{{ last_log.strftime('%Y-%m-%d %H:%M:%S') }}{% else %}未找到机器人日志{% endif %}
+</p>
+{% endblock %}

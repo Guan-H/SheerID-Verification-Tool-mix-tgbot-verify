@@ -279,7 +279,7 @@ class StudentInfo:
         self.school = school or "University"
         self.domain = domain or "university.edu"
         self.dob = dob or generate_birth_date()
-        self.student_id = generate_student_number()
+        self.student_id = generate_student_number_for_school(self.school)
         self.email = generate_email(self.first, self.last, self.domain)
         self.photo_path = photo_path
         
@@ -453,7 +453,7 @@ def add_official_watermark(img: Image.Image, text: str = "OFFICIAL DOCUMENT") ->
 
 
 def add_school_seal(draw: ImageDraw.Draw, x: int, y: int, school: str, size: int = 80):
-    """Add a circular school seal/stamp effect"""
+    """Legacy flat seal. Kept as the last-resort fallback for apply_school_seal()."""
     # Draw outer circle
     draw.ellipse([(x-size, y-size), (x+size, y+size)], outline=(150, 0, 0), width=2)
     draw.ellipse([(x-size+5, y-size+5), (x+size-5, y+size-5)], outline=(150, 0, 0), width=1)
@@ -478,6 +478,145 @@ def add_school_seal(draw: ImageDraw.Draw, x: int, y: int, school: str, size: int
     draw.text((x, y), "★", fill=(150, 0, 0), font=font, anchor="mm")
 
 
+def _registry_courses(school: str, count: int = 5):
+    """Course rows for a school's real catalog, or None when it is not registered."""
+    try:
+        _root = str(Path(__file__).resolve().parent.parent)
+        if _root not in sys.path:
+            sys.path.insert(0, _root)
+        from utils import document_templates as _dt
+        from utils import university_registry as _ureg
+        spec = _ureg.by_name(school)
+        if spec is None:
+            return None
+        return _dt.get_random_courses(count, university_key=spec.key)
+    except Exception:
+        return None
+
+
+def _credits_of(row) -> str:
+    """Semester credits from a catalog row (MIT-style units are 3 per credit)."""
+    try:
+        if row.get("credits"):
+            return f"{float(row['credits']):.1f}"
+        units = float(row.get("units") or 12)
+        credit = round((units / 3.0) * 2) / 2
+        return f"{min(5.0, max(2.0, credit)):.1f}"
+    except Exception:
+        return "3.0"
+
+
+def _ellipsize(draw: ImageDraw.Draw, text: str, font, max_width: int) -> str:
+    """Trim a string with an ellipsis so it cannot run into the next column."""
+    try:
+        if draw.textlength(text, font=font) <= max_width:
+            return text
+        out = text
+        while out and draw.textlength(out + "\u2026", font=font) > max_width:
+            out = out[:-1]
+        return (out.rstrip() or text[:1]) + "\u2026"
+    except Exception:
+        return text
+
+
+def _instructor_for(row) -> str:
+    """Stable instructor per course code, so two documents agree on who teaches."""
+    try:
+        rng = random.Random(str(row.get("code")))
+        return f"{rng.choice(('Dr.', 'Prof.', 'Dr.', 'Prof.'))} {rng.choice(LAST_NAMES)}"
+    except Exception:
+        return "Dr. Anderson"
+
+
+_SEAL_HELPERS = None
+
+
+def _seal_helpers():
+    """Import utils.seal / utils.signature from the repo root, once."""
+    global _SEAL_HELPERS
+    if _SEAL_HELPERS is None:
+        try:
+            _root = str(Path(__file__).resolve().parent.parent)
+            if _root not in sys.path:
+                sys.path.insert(0, _root)
+            from utils import seal as _seal_mod
+            from utils import signature as _sig_mod
+            from utils import university_registry as _ureg_mod
+            _SEAL_HELPERS = (_seal_mod, _sig_mod, _ureg_mod)
+        except Exception:
+            _SEAL_HELPERS = False
+    return _SEAL_HELPERS or None
+
+
+def apply_school_seal(img: Image.Image, cx: int, cy: int, school: str,
+                      diameter: int = 168, kind: str = "ink",
+                      seed: Optional[int] = None) -> bool:
+    """Stamp a photorealistic institutional seal centred on (cx, cy).
+
+    The school's own ink colour, seal wording and diameter come from
+    utils/university_registry.py, so the stamp on the page and the stamp shown in
+    the admin template library are the same object. Returns False when the
+    helpers are unavailable and the caller should fall back to add_school_seal().
+    """
+    helpers = _seal_helpers()
+    if not helpers:
+        return False
+    seal_mod, _sig_mod, ureg = helpers
+    try:
+        spec = ureg.by_name(school)
+        if spec is not None:
+            top = spec.seal_text_top
+            bottom = spec.short_name.upper()
+            center = spec.seal_initial
+            ink = ureg.seal_ink_rgb(spec.key)
+            key = spec.key
+        else:
+            top = (school or "UNIVERSITY").upper()[:40]
+            bottom = "REGISTRAR"
+            center = (school or "U")[0].upper()
+            ink = (150, 20, 34)
+            key = school or "generic"
+        if seed is None:
+            seed = abs(hash(key)) % 65536
+        overlay = seal_mod.render_institutional_seal(
+            top, bottom, center,
+            diameter=diameter,
+            ink_rgb=ink,
+            kind=kind,
+            seed=seed,
+        )
+        # stamp_onto() returns a new image and takes the paste corner, not the
+        # centre - paste back into the caller's object so its ImageDraw handle
+        # (and every draw call made after this point) stays valid.
+        corner = (int(cx - diameter // 2), int(cy - diameter // 2))
+        stamped = seal_mod.stamp_onto(img.convert("RGB"), overlay, corner,
+                                      mode="emboss" if kind == "embossed" else "ink")
+        img.paste(stamped.convert(img.mode), (0, 0))
+        return True
+    except Exception:
+        return False
+
+
+def stamp_signature(img: Image.Image, name: str, x: int, y: int,
+                    width: int = 300, height: int = 110,
+                    seed: Optional[int] = None) -> bool:
+    """Place a procedural pen signature with its top-left at (x, y)."""
+    helpers = _seal_helpers()
+    if not helpers:
+        return False
+    try:
+        _seal_mod, sig_mod, _ureg = helpers
+        if img.mode != "RGBA":
+            base = img.convert("RGBA")
+            sig_mod.place_signature(base, name, (x, y), (width, height), seed=seed)
+            img.paste(base.convert(img.mode), (0, 0))
+        else:
+            sig_mod.place_signature(img, name, (x, y), (width, height), seed=seed)
+        return True
+    except Exception:
+        return False
+
+
 def generate_student_number() -> str:
     """Generate realistic student ID number"""
     # Common formats: 8-10 digits, sometimes with prefix
@@ -488,6 +627,29 @@ def generate_student_number() -> str:
         f"U{random.randint(1000000, 9999999)}",  # U + 7 digits
     ]
     return random.choice(formats)
+
+
+def generate_student_number_for_school(school: str) -> str:
+    """Student ID in the issuing school's documented format.
+
+    Falls back to the legacy random formats only when the school is not in
+    utils/university_registry.py - this is what keeps the ID on the letter and
+    the ID on the card from disagreeing.
+    """
+    try:
+        _root = str(Path(__file__).resolve().parent.parent)
+        if _root not in sys.path:
+            sys.path.insert(0, _root)
+        from utils import university_registry as _ureg
+        spec = _ureg.by_name(school)
+        if spec:
+            from utils.document_templates import _id_from_regex
+            made = _id_from_regex(spec.student_id_regex)
+            if made:
+                return made
+    except Exception:
+        pass
+    return generate_student_number()
 
 
 # ============ DOCUMENT GENERATOR ============
@@ -558,13 +720,17 @@ def generate_transcript(first: str, last: str, school: str, dob: str,
     draw.text((50, y), f"{semester} {year} - Course Schedule", font=font_bold, fill=(0,0,100))
     y += 30
     
-    courses = [
-        ("CS 301", "Data Structures & Algorithms", "4.0", "In Progress"),
-        ("MATH 302", "Linear Algebra", "3.0", "In Progress"),
-        ("ENG 201", "Technical Writing", "3.0", "In Progress"),
-        ("PHYS 202", "Electromagnetism", "4.0", "In Progress"),
-        ("ECON 101", "Microeconomics", "3.0", "In Progress")
-    ]
+    _rows = _registry_courses(school, 5)
+    if _rows:
+        courses = [(r["code"], r["title"], _credits_of(r), "In Progress") for r in _rows]
+    else:
+        courses = [
+            ("CS 301", "Data Structures & Algorithms", "4.0", "In Progress"),
+            ("MATH 302", "Linear Algebra", "3.0", "In Progress"),
+            ("ENG 201", "Technical Writing", "3.0", "In Progress"),
+            ("PHYS 202", "Electromagnetism", "4.0", "In Progress"),
+            ("ECON 101", "Microeconomics", "3.0", "In Progress")
+        ]
     
     # Table Header
     draw.rectangle([(50, y), (w-50, y+25)], fill=(240, 240, 250))
@@ -574,25 +740,31 @@ def generate_transcript(first: str, last: str, school: str, dob: str,
     draw.text((650, y+5), "Status", font=font_bold, fill=(0,0,0))
     y += 30
     
+    _total_credits = 0.0
     for code, title, cred, status in courses:
         draw.text((60, y), code, font=font_text, fill=(0,0,0))
-        draw.text((200, y), title, font=font_text, fill=(0,0,0))
+        draw.text((200, y), _ellipsize(draw, title, font_text, 340), font=font_text, fill=(0,0,0))
         draw.text((550, y), cred, font=font_text, fill=(0,0,0))
         draw.text((650, y), status, font=font_text, fill=(0, 100, 0))
+        try:
+            _total_credits += float(cred)
+        except (TypeError, ValueError):
+            pass
         y += 28
     
     y += 10
     draw.line([(50, y), (w-50, y)], fill=(0, 0, 0), width=1)
     y += 20
     
-    # 6. Summary
-    draw.text((50, y), f"Total Credits This Semester: 17.0", font=font_text, fill=(0,0,0))
+    # 6. Summary - the total is the sum of the rows above, never a separate draw
+    draw.text((50, y), f"Total Credits This Semester: {_total_credits:.1f}", font=font_text, fill=(0,0,0))
     draw.text((400, y), f"Cumulative GPA: 3.85", font=font_bold, fill=(0,0,0))
     y += 25
     draw.text((50, y), f"Academic Standing: Good Standing", font=font_text, fill=(0,100,0))
     
     # 7. Add official seal
-    add_school_seal(draw, w-120, h-200, school, size=60)
+    if not apply_school_seal(img, w-120, h-200, school, diameter=200):
+        add_school_seal(draw, w-120, h-200, school, size=60)
     
     # 8. Footer with date stamp
     draw.line([(50, h-100), (w-50, h-100)], fill=(200, 200, 200), width=1)
@@ -809,13 +981,20 @@ def generate_class_schedule(first: str, last: str, school: str,
     y += 20
     
     # Course schedule table
-    courses = [
-        ("CS 301", "Data Structures", "Dr. Smith", "MWF 9:00-9:50", "ENG 201", "3.0"),
-        ("MATH 302", "Linear Algebra", "Prof. Johnson", "TTh 10:30-11:45", "MATH 105", "3.0"),
-        ("ENG 201", "Technical Writing", "Dr. Williams", "MWF 11:00-11:50", "LIB 302", "3.0"),
-        ("PHYS 202", "Electromagnetism", "Prof. Brown", "TTh 1:00-2:15", "SCI 401", "4.0"),
-        ("ECON 101", "Microeconomics", "Dr. Davis", "MWF 2:00-2:50", "BUS 110", "3.0"),
-    ]
+    _rows = _registry_courses(school, 5)
+    if _rows:
+        courses = [
+            (r["code"], r["title"], _instructor_for(r), r["time"], r["room"], _credits_of(r))
+            for r in _rows
+        ]
+    else:
+        courses = [
+            ("CS 301", "Data Structures", "Dr. Smith", "MWF 9:00-9:50", "ENG 201", "3.0"),
+            ("MATH 302", "Linear Algebra", "Prof. Johnson", "TTh 10:30-11:45", "MATH 105", "3.0"),
+            ("ENG 201", "Technical Writing", "Dr. Williams", "MWF 11:00-11:50", "LIB 302", "3.0"),
+            ("PHYS 202", "Electromagnetism", "Prof. Brown", "TTh 1:00-2:15", "SCI 401", "4.0"),
+            ("ECON 101", "Microeconomics", "Dr. Davis", "MWF 2:00-2:50", "BUS 110", "3.0"),
+        ]
     
     # Table header
     cols = [50, 130, 280, 400, 550, 680, 750]
@@ -842,11 +1021,18 @@ def generate_class_schedule(first: str, last: str, school: str,
     y += 15
     
     # Summary
-    draw.text((50, y), f"Total Credits: 16.0", font=font_bold, fill=(0, 0, 0))
+    _sched_total = 0.0
+    for _c in courses:
+        try:
+            _sched_total += float(_c[5])
+        except (TypeError, ValueError):
+            pass
+    draw.text((50, y), f"Total Credits: {_sched_total:.1f}", font=font_bold, fill=(0, 0, 0))
     draw.text((250, y), f"Enrollment Status: Full-Time", font=font_text, fill=(0, 100, 0))
     
     # Add registrar seal
-    add_school_seal(draw, w-100, h-140, school, size=50)
+    if not apply_school_seal(img, w-110, h-150, school, diameter=178):
+        add_school_seal(draw, w-100, h-140, school, size=50)
     
     # Footer
     draw.line([(50, h-70), (w-50, h-70)], fill=(200, 200, 200), width=1)
@@ -992,7 +1178,9 @@ def generate_tuition_receipt(first: str, last: str, school: str, dob: str,
     draw.text((w//2, y+35), f"{semester} SEMESTER {year}", fill=(0, 80, 0), font=font_text, anchor="mm")
     
     # Add seal
-    add_school_seal(draw, w-100, h-180, school, size=55)
+    if not apply_school_seal(img, w-100, h-180, school, diameter=116,
+                             seed=abs(hash((school or "", "card"))) % 65536):
+        add_school_seal(draw, w-100, h-180, school, size=55)
     
     # Footer
     draw.line([(50, h-100), (w-50, h-100)], fill=(200, 200, 200), width=1)
@@ -1068,7 +1256,9 @@ def generate_tuition_receipt(first: str, last: str, school: str, dob: str,
     draw.text((w//2, y+35), f"{semester} SEMESTER {year}", fill=(0, 80, 0), font=font_text, anchor="mm")
     
     # Add seal
-    add_school_seal(draw, w-100, h-180, school, size=55)
+    if not apply_school_seal(img, w-100, h-180, school, diameter=116,
+                             seed=abs(hash((school or "", "card"))) % 65536):
+        add_school_seal(draw, w-100, h-180, school, size=55)
     
     # Footer
     draw.line([(50, h-100), (w-50, h-100)], fill=(200, 200, 200), width=1)
@@ -1131,16 +1321,29 @@ def generate_enrollment_letter(first: str, last: str, school: str, dob: str,
     y += 25
     draw.line([(100, y), (w-100, y)], fill=(25, 55, 125), width=2)
     
-    # Address block
+    # Address block - driven by utils/university_registry.py so the letterhead,
+    # street, city and ZIP can never belong to different institutions.
     y += 30
-    draw.text((50, y), "123 University Avenue", fill=(60, 60, 60), font=font_small)
-    y += 18
-    # Generate random US city/state
-    cities = ["Cambridge, MA 02139", "Berkeley, CA 94720", "Ann Arbor, MI 48109", 
-              "Austin, TX 78712", "Seattle, WA 98105", "New York, NY 10027"]
-    draw.text((50, y), random.choice(cities), fill=(60, 60, 60), font=font_small)
-    y += 18
-    draw.text((50, y), "Tel: (555) 123-4567", fill=(60, 60, 60), font=font_small)
+    _spec = None
+    try:
+        _root = str(Path(__file__).resolve().parent.parent)
+        if _root not in sys.path:
+            sys.path.insert(0, _root)
+        from utils import university_registry as _ureg
+        _spec = _ureg.by_name(school)
+    except Exception:
+        _spec = None
+
+    if _spec:
+        draw.text((50, y), _spec.registrar_office, fill=(60, 60, 60), font=font_small)
+        y += 18
+        draw.text((50, y), _spec.mailing_address, fill=(60, 60, 60), font=font_small)
+        y += 18
+        if _spec.phone:
+            draw.text((50, y), f"Tel: {_spec.phone}", fill=(60, 60, 60), font=font_small)
+    else:
+        draw.text((50, y), "Office of the Registrar", fill=(60, 60, 60), font=font_small)
+        y += 18
     
     # Date
     y = 200
@@ -1198,17 +1401,22 @@ def generate_enrollment_letter(first: str, last: str, school: str, dob: str,
         draw.text((50, y), line, fill=(0, 0, 0), font=font_text)
         y += 22
     
-    # Signature area
-    y += 30
-    draw.line([(50, y), (250, y)], fill=(0, 0, 0), width=1)
-    y += 10
+    # Signature area - the signature is written ON the rule, then the seal is
+    # stamped over the block, which is how a registrar actually processes these.
+    y += 78
     registrar_names = ["Dr. Sarah Johnson", "Dr. Michael Chen", "Dr. Emily Williams", "Dr. James Anderson"]
-    draw.text((50, y), random.choice(registrar_names), fill=(0, 0, 0), font=font_bold)
+    registrar = random.choice(registrar_names)
+    sig_seed = abs(hash((school or "", registrar))) % 65536
+    stamp_signature(img, registrar, 52, y - 74, width=310, height=74, seed=sig_seed)
+    draw.line([(50, y), (640, y)], fill=(70, 70, 70), width=1)
+    y += 10
+    draw.text((50, y), registrar, fill=(0, 0, 0), font=font_bold)
     y += 20
     draw.text((50, y), "University Registrar", fill=(60, 60, 60), font=font_text)
     
     # Add seal
-    add_school_seal(draw, w-120, y-30, school, size=50)
+    if not apply_school_seal(img, w-200, y-30, school, diameter=190, seed=sig_seed):
+        add_school_seal(draw, w-120, y-30, school, size=50)
     
     # Reference number
     ref_num = f"REF-{year}{random.randint(1000, 9999)}"

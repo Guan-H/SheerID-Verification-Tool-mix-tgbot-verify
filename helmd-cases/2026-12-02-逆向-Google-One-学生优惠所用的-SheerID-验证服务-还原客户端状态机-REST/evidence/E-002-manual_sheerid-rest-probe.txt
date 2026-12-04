@@ -1,0 +1,29 @@
+SheerID REST 接口面探测（只读，方法矩阵）
+vid=6b0e91d3d232ef7052748af8  program=67c8c14f5f17a83b745e3f82
+出口：socks5://127.0.0.1:3067 ；Origin/Referer=https://services.sheerid.com/verify/{pid}/
+
+  GET    /rest/v2/verification/{vid}                                  200
+         currentStep=error | errorIds=['fraudRulesReject'] | errorDetailId=troubleVerifying
+         systemErrorMessage=The request is rejected due to fraud prevention rules.
+  POST   /rest/v2/verification/{vid}/step/collectStudentPersonalInfo  400
+         currentStep=collectStudentPersonalInfo | errorIds=['invalidCaptchaToken']
+  POST   /rest/v2/verification/{vid}/step/collectTeacherPersonalInfo  400
+         errorIds=['invalidCaptchaToken']
+  POST   /rest/v2/verification/{vid}/step/emailLoop                   200
+         （幂等返回当前状态；死单也 200，纯 no-op）
+  POST   /rest/v2/verification/{vid}/step/sso                         405
+  DELETE /rest/v2/verification/{vid}/step/sso                         400
+         errorIds=['invalidStep'] systemErrorMessage=Verification with id '...' does not have a ...
+  POST   /rest/v2/verification/{vid}/step/docUpload                   400
+         systemErrorMessage=Verification with id '...' can not perform step 'DOC_UPLOAD'
+  POST   /rest/v2/verification/{vid}/step/completeDocUpload           500  Internal Server Error
+  GET    /rest/v2/verification/{vid}/organization                     404  RESTEASY003210
+  GET    /rest/v2/verification/{vid}/documents                        404  RESTEASY003210
+  GET    /rest/v2/verification/{vid}/metadata                         401
+         systemErrorMessage=Provided API token is empty or invalid
+  GET    /rest/v2/organization/search?name=Illinois                   404
+         systemErrorMessage=No verification found with id 'search'
+         （证明 verification 之后的 organization 是单段资源，org 检索只能走 program/{pid}/organization）
+
+后端指纹：`RESTEASY003210: Could not find resource for full path` = JBoss RESTEasy (JAX-RS)，
+即后端为 Java；`/metadata` 存在 API token 保护的管理面（无凭据不可达）。

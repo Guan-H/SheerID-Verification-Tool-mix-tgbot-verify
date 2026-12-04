@@ -68,6 +68,7 @@ def get_help_message(is_admin: bool = False) -> str:
         f"/verify3 <链接> - Spotify Student 认证（-{VERIFY_COST}积分）\n"
         f"/verify4 <链接> - Bolt.new Teacher 认证（-{VERIFY_COST}积分）\n"
         f"/verify5 <链接> - YouTube Student Premium 认证（-{VERIFY_COST}积分）\n"
+        f"/verify6 <链接> - Gemini One Student 认证（-{VERIFY_COST}积分）\n"
         "/getV4Code <verification_id> - 获取 Bolt.new 认证码\n"
         "/help - 查看此帮助信息\n"
         f"认证失败查看：{HELP_NOTION_URL}\n"
@@ -83,6 +84,10 @@ def get_help_message(is_admin: bool = False) -> str:
             "/genkey <卡密> <积分> [次数] [天数] - 生成卡密\n"
             "/listkeys - 查看卡密列表\n"
             "/broadcast <文本> - 向所有用户群发通知\n"
+            "\n照片池命令:\n"
+            "/addphoto - 附带/回复图片，把证件照加入照片池\n"
+            "/listphotos - 查看照片池\n"
+            "/delphoto <序号或文件名> - 删除照片池中的照片\n"
         )
 
     return msg

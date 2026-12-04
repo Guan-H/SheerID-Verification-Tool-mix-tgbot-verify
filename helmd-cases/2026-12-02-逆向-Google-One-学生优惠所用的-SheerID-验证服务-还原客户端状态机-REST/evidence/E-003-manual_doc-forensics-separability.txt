@@ -1,0 +1,31 @@
+文档取证特征分离度实测（真件 vs 合成件，同一提取器同参数）
+
+命令：
+  .\venv\Scripts\python.exe tools\doc_forensics.py --pair samples\IIT_TouchNet_Payment_Receipt_2072.pdf one-verify-tool\test_output\sheerid\iit_tuition_receipt.pdf
+
+GENUINE  IIT_TouchNet_Payment_Receipt_2072.pdf  (52337 B, sha256_16=cd6578266db3a7f6)
+  producer=PDFium  creator=PDFium  creation_date=D:20261117165631+00'00'
+  page_box=[612.0, 792.0]  fonts=['/LKUFUD+ArialMT']
+  image_wh=[500,100]  image_xobject_count=1  has_text_layer=True  text_chars=535  notdef_count=0
+
+SYNTHETIC  iit_tuition_receipt.pdf  (39482 B, sha256_16=f8deef19dcc352be)
+  producer=PDFium  creator=PDFium  creation_date=D:20261201163729+00'00'
+  page_box=[612.0, 792.0]  fonts=['/AAAAAA+ArialMT']
+  image_wh=[500,100]  image_xobject_count=1  has_text_layer=True  text_chars=527  notdef_count=0
+
+分离度对照：
+  ext_magic_match     True | True
+  producer            PDFium | PDFium        <-- 不可分
+  creator             PDFium | PDFium        <-- 不可分
+  image_xobject_count 1 | 1                  <-- 不可分
+  has_text_layer      True | True            <-- 不可分
+
+结论：克隆 provenance 后，PDF 元数据类检测（Producer/Creator/字体/页盒/图对象/文本层）
+全部失效，零分离度。可分的只剩逻辑一致性、图像几何、速率三类。
+
+印章区域墨色（同一裁剪口径）：
+  旧平面印章  {"distinct_ink_colors": 137,  "ink_px": 2989}
+  新渲染印章  {"distinct_ink_colors": 3532, "ink_px": 13622}
+  → 25.8 倍分离度，是本案里最强的图像级单指标。
+
+平块占比（8x8，std<1.0 计平块）：0.871 (旧) vs 0.715 (新)

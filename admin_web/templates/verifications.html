@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% block content %}
+<style>
+  .lookup-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .lookup-form input[type=text] { flex: 1 1 380px; min-width: 280px; }
+  .lookup-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .lookup-steps { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 14px; }
+  .lookup-steps .step {
+    font-size: 12px; padding: 3px 9px; border-radius: 999px;
+    border: 1px solid #d8dce4; color: #6b7280; background: #fff;
+  }
+  .lookup-steps .step.done { border-color: #9dc39d; color: #2f7a34; background: #f2f8f2; }
+  .lookup-steps .step.active { border-color: var(--accent); color: #fff; background: var(--accent); }
+  .lookup-text { white-space: pre-wrap; line-height: 1.75; background: #fafbfc;
+                 border: 1px solid #e6e9ef; border-radius: 8px; padding: 10px 12px; }
+  .lookup-json { white-space: pre-wrap; max-height: 320px; overflow: auto;
+                 background: #f5f6f8; border: 1px solid #e6e9ef; border-radius: 8px; padding: 10px; }
+</style>
+
+<form class="toolbar lookup-form" method="get" action="{{ url_for('verifications') }}">
+  <input type="text" name="vid" value="{{ vid }}"
+         placeholder="verificationId 或 SheerID 链接 → 实时查认证状态/进度">
+  <button type="submit">查进度</button>
+  <span class="muted small">直连 SheerID 只读接口（与机器人 <code>/status</code> 同源），不扣积分、不写库</span>
+</form>
+
+{% if lookup %}
+<section class="panel">
+  {% if lookup.error %}
+  <div class="lookup-head">
+    <span class="badge bad">查询失败</span>
+    <span class="muted small">{{ lookup.error }}</span>
+    {% if lookup.raw %}<span class="mono small muted">输入：{{ lookup.raw }}</span>{% endif %}
+  </div>
+  {% else %}
+  <div class="lookup-head">
+    <span class="badge {{ lookup.level }}">{{ lookup.step_label }}</span>
+    <span class="mono small">{{ lookup.vid }}</span>
+    <span class="muted small">step=<code>{{ lookup.step }}</code> · 查询于 {{ lookup.queried_at }}（只读）</span>
+    {% if lookup.route == 'proxy' %}
+    <span class="muted small">经代理 <code>{{ lookup.proxy }}</code></span>
+    {% elif lookup.route == 'fallback' %}
+    <span class="badge bad">代理不通</span>
+    <span class="muted small"><code>{{ lookup.proxy }}</code> 连不上，本次已直连</span>
+    {% else %}
+    <span class="muted small">直连</span>
+    {% endif %}
+    {% if lookup.local_id %}
+    <a class="link" href="{{ url_for('verification_detail', vid=lookup.local_id) }}">本地记录 #{{ lookup.local_id }} →</a>
+    {% else %}
+    <span class="muted small">本地库无此单（不是经本机机器人提交的）</span>
+    {% endif %}
+  </div>
+
+  {% if not lookup.terminal %}
+  <div class="lookup-steps">
+    {% for s in lookup.steps %}
+    <span class="step {{ s.mark }}">{{ s.label }}</span>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if lookup.errors %}
+  <table class="table" style="margin-bottom:12px">
+    <thead><tr><th>errorId</th><th>含义</th></tr></thead>
+    <tbody>
+      {% for eid, explain in lookup.errors %}
+      <tr><td class="mono small">{{ eid }}</td><td class="small">{{ explain or '-' }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  {% if lookup.docs %}
+  <table class="table" style="margin-bottom:12px">
+    <thead><tr><th>已提交材料</th><th>documentType</th><th>审核状态</th></tr></thead>
+    <tbody>
+      {% for d in lookup.docs %}
+      <tr>
+        <td>{{ d.label }}</td>
+        <td class="mono small">{{ d.type }}</td>
+        <td><span class="badge {{ 'ok' if d.status in ('approved', 'success') else 'bad' }}">{{ d.status }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% elif lookup.step in ('docUpload', 'pending', 'docReview') %}
+  <p class="muted small">接口没返回任何已提交材料（这类步骤下说明文档还没上去）。</p>
+  {% endif %}
+
+  <div class="lookup-text small">{{ lookup.text|md_lite }}</div>
+
+  <details style="margin-top:10px">
+    <summary class="muted small">原始 JSON（排查用）</summary>
+    <pre class="mono small lookup-json">{{ lookup.json }}</pre>
+  </details>
+  {% endif %}
+</section>
+{% endif %}
+
+<form class="toolbar" method="get" action="{{ url_for('verifications') }}">
+  <select name="type">
+    <option value="">全部类型</option>
+    {% for key, name in type_names.items() %}
+    <option value="{{ key }}" {{ 'selected' if vtype == key }}>{{ name }}</option>
+    {% endfor %}
+  </select>
+  <select name="status">
+    <option value="">全部状态</option>
+    <option value="success" {{ 'selected' if status == 'success' }}>success</option>
+    <option value="failed" {{ 'selected' if status == 'failed' }}>failed</option>
+  </select>
+  <input type="text" name="q" value="{{ q }}" placeholder="verificationId / 链接 / 用户ID">
+  <button type="submit">筛选</button>
+  <span class="muted small">共 {{ total }} 条</span>
+</form>
+
+<section class="panel">
+  <table class="table">
+    <thead>
+      <tr><th>#</th><th>用户</th><th>类型</th><th>状态</th><th>verificationId</th><th>时间</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td>{{ r.id }}</td>
+        <td class="mono">{{ r.user_id }}</td>
+        <td>{{ type_name(r.verification_type) }}</td>
+        <td><span class="badge {{ 'ok' if r.status == 'success' else 'bad' }}">{{ r.status }}</span></td>
+        <td class="mono small">{{ r.verification_id or '-' }}</td>
+        <td class="mono small">{{ r.created_at }}</td>
+        <td>
+          <a class="link" href="{{ url_for('verification_detail', vid=r.id) }}">详情 →</a>
+          {% if r.verification_id %}
+          <a class="link" href="{{ url_for('verifications', vid=r.verification_id) }}">实时查</a>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="muted">没有匹配的记录（本机机器人没提交过；可直接在上面输入单号实时查 SheerID）</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% if pages > 1 %}
+  <div class="pager">
+    {% if page > 1 %}<a href="{{ url_for('verifications', type=vtype, status=status, q=q, page=page-1) }}">‹ 上一页</a>{% endif %}
+    <span>第 {{ page }} / {{ pages }} 页</span>
+    {% if page < pages %}<a href="{{ url_for('verifications', type=vtype, status=status, q=q, page=page+1) }}">下一页 ›</a>{% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

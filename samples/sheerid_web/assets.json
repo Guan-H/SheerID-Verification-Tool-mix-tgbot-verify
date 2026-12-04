@@ -1,0 +1,16 @@
+[
+  {
+    "url": "https://cdn.jsdelivr.net/npm/@sheerid/jslib@2.319.0/sheerid.css",
+    "file": "sheerid.css",
+    "status": 200,
+    "bytes": 89675,
+    "sha256_16": "28a11901b95a21cf"
+  },
+  {
+    "url": "https://cdn.jsdelivr.net/npm/@sheerid/jslib@2.319.0/sheerid.js",
+    "file": "sheerid.js",
+    "status": 200,
+    "bytes": 136644,
+    "sha256_16": "24e070924272edc5"
+  }
+]

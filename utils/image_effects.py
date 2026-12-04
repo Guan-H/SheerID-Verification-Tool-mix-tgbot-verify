@@ -180,8 +180,11 @@ def apply_all_effects(
     """
     result = image_bytes
     
-    # Randomly decide which effects to apply (not all at once)
-    apply_noise = random.choice([True, True, False])  # 66% chance
+    # 噪声必须恒定施加：真实截图/扫描件不可能 0 噪声。
+    # 这里原本是 random.choice([True, True, False])（1/3 概率跳过），后果是同一份材料
+    # 有时出 1.7 MB 的纹理件、有时退化成 ~49 KB 的纯平面 PNG——在后台生成器页面上
+    # 两张缩略图并排就能看出区别，属于自曝。模糊与亮度仍保留随机。
+    apply_noise = True
     apply_blur = random.choice([True, False, False])   # 33% chance
     apply_brightness = brightness_variation and random.choice([True, False])  # 50% if enabled
     

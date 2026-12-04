@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="toolbar wrap">
+  <div class="pill-group">
+    {% for r in regions %}
+      <a class="pill {{ 'active' if r.code == region }}"
+         href="{{ url_for('schools', region=r.code, q=q) }}">{{ r.label }}
+        <span class="muted">{{ r.total }}</span></a>
+    {% endfor %}
+  </div>
+  <form class="inline" method="get" action="{{ url_for('schools') }}">
+    <input type="hidden" name="region" value="{{ region }}">
+    <input type="search" name="q" value="{{ q }}" placeholder="搜索校名 / 别名 / 域名">
+    <button type="submit" class="small-btn">搜索</button>
+    {% if q %}<a class="pill" href="{{ url_for('schools', region=region) }}">清除</a>{% endif %}
+  </form>
+  <span class="muted small">共 {{ rows|length }} 所 · 数据源 onestudent/config.py</span>
+</div>
+
+{% set us_n = rows | selectattr('us') | list | length %}
+<div class="cards">
+  <div class="card">
+    <div class="card-label">{{ region_label }}学校</div>
+    <div class="card-value">{{ rows|length }}</div>
+    <div class="card-sub">当前池（按权重随机抽取）</div>
+  </div>
+  <div class="card">
+    <div class="card-label">美区机构</div>
+    <div class="card-value">{{ us_n }}</div>
+    <div class="card-sub">域名 .edu / .us</div>
+  </div>
+  <div class="card">
+    <div class="card-label">非美机构</div>
+    <div class="card-value">{{ rows|length - us_n }}</div>
+    <div class="card-sub">提交时会被 US_ONLY 过滤</div>
+  </div>
+  <div class="card">
+    <div class="card-label">有别名</div>
+    <div class="card-value">{{ rows | selectattr('aliases') | list | length }}</div>
+    <div class="card-sub">用于匹配 SheerID 下拉选项</div>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>{{ region_label }}学校列表</h2>
+  <table class="table">
+    <thead>
+      <tr>
+        <th>学校</th>
+        <th>别名（匹配下拉用）</th>
+        <th>域名</th>
+        <th>学生门户</th>
+        <th>ID 格式</th>
+        <th>配色</th>
+        <th>权重</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in rows %}
+      <tr>
+        <td>
+          <div class="school-name">{{ s.name }}{% if not s.us %} <span class="badge">非美</span>{% endif %}</div>
+          {% if s.id %}<div class="muted small mono">org id {{ s.id }}</div>{% endif %}
+        </td>
+        <td class="small">
+          {% if s.aliases %}{{ s.aliases | join('、') }}{% else %}<span class="muted">—</span>{% endif %}
+        </td>
+        <td class="mono small">{{ s.domain or '—' }}</td>
+        <td class="small">{{ s.portal or '—' }}</td>
+        <td class="mono small">{{ s.id_format }}</td>
+        <td>
+          <span class="swatch" style="background: {{ s.primary }}" title="{{ s.primary }}"></span>
+          <span class="swatch" style="background: {{ s.secondary }}" title="{{ s.secondary }}"></span>
+        </td>
+        <td class="small">{{ s.weight }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="muted">没有匹配的学校</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

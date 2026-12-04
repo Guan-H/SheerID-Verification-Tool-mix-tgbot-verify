@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block head_extra %}
+<style>
+  .tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+  .tpl-card { border: 1px solid #e3e7ee; border-radius: 10px; background: #fff; padding: 12px; }
+  .tpl-card h3 { margin: 0 0 6px; font-size: 13px; word-break: break-all; line-height: 1.4; }
+  .tpl-card .tpl-thumb { display: block; border: 1px solid #eef0f4; border-radius: 6px; overflow: hidden;
+                          background: #f6f7f9; margin-bottom: 10px; min-height: 120px; }
+  .tpl-card .tpl-thumb img { display: block; width: 100%; height: auto; }
+  .tpl-card .tpl-empty { display: flex; height: 120px; align-items: center; justify-content: center;
+                          color: #9aa3b2; font-size: 12px; }
+  .tpl-card .muted { font-size: 12px; }
+  .tpl-actions { display: flex; gap: 8px; margin-top: 10px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<p class="muted small" style="margin:-8px 0 16px">
+  后台参考模板库：当前固定使用 {{ templates|length }} 张模板（Al-Farabi 在读证明）。生成时只把正文里的姓名换成你在生成器填的「名 First」+「姓 Last」，其它文字、日期、印章、排版一律保持原样。点缩略图或「预览」可弹窗查看。
+</p>
+
+<div class="tpl-grid" data-lightbox>
+  {% for t in templates %}
+  <div class="tpl-card">
+    <h3>{{ t.name }}</h3>
+    <a class="tpl-thumb lb-item" href="{{ t.url }}" data-lb-type="{{ 'pdf' if t.name.lower().endswith('.pdf') else 'image' }}" data-lb-name="{{ t.name }}">
+      {% if t.preview %}<img src="{{ t.preview }}" alt="第一页预览">{% else %}
+      <div class="tpl-empty">预览生成中/不可用</div>{% endif %}
+    </a>
+    <div class="muted">{{ t.kb }} KB</div>
+    <div class="tpl-actions">
+      <a class="small-btn lb-item" href="{{ t.url }}" data-lb-type="{{ 'pdf' if t.name.lower().endswith('.pdf') else 'image' }}" data-lb-name="{{ t.name }}">预览</a>
+      <a class="small-btn" href="{{ url_for('generator') }}">去生成</a>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

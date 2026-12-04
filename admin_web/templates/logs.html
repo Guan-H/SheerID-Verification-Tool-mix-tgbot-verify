@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<form class="toolbar" method="get" action="{{ url_for('logs') }}">
+  <input type="text" name="q" value="{{ q }}" placeholder="过滤关键字，如 ERROR、verify6、SheerID">
+  <button type="submit">过滤</button>
+  <button type="submit" formaction="{{ url_for('logs') }}" formnovalidate>刷新</button>
+  <span class="muted small">显示最近 {{ lines|length }} 行（logs/bot.log）</span>
+</form>
+
+<section class="panel">
+  <pre class="code log">{% for line in lines %}{{ line }}
+{% else %}日志为空或文件不存在。{% endfor %}</pre>
+</section>
+{% endblock %}

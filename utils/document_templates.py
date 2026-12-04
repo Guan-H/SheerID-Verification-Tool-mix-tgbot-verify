@@ -5,9 +5,20 @@ to increase diversity and realism of generated verification documents.
 """
 
 import random
+import re
 from datetime import datetime, timedelta
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 from enum import Enum
+
+# Single source of truth for anything that must agree across documents:
+# registrar address, campus buildings, term windows, fee schedules, ID formats.
+try:
+    from utils import university_registry as _ureg
+except ImportError:                                        # pragma: no cover
+    import sys as _sys
+    from pathlib import Path as _Path
+    _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent))
+    from utils import university_registry as _ureg
 
 
 class DocumentType(Enum):
@@ -129,6 +140,38 @@ UNIVERSITIES = {
         'id_length': 9,
         'portal_name': 'Bursar\'s Office',
     },
+    'psu': {
+        # 加入原因：one/config.py 申报的机构永远是 PSU（org id 2565），而本字典
+        # 原先只有上面 8 所、与 PSU 无交集，导致“文档机构 ≠ 申报机构”100% 必然成立。
+        # 数据来源：utils.university_registry.UNIVERSITIES['psu']（含官方链接）。
+        'name': 'The Pennsylvania State University',
+        'short_name': 'Penn State',
+        'email_domain': 'psu.edu',
+        'primary_color': '#041E42',  # Penn State Blue
+        'secondary_color': '#FFFFFF',  # White
+        'system_name': 'LionPATH',
+        'logo_text': 'Penn State',
+        'id_format': '9_start_9',  # nine digits beginning with 9
+        'id_prefix': '9',
+        'id_length': 9,
+        'portal_name': 'Office of the University Registrar',
+    },
+    'iit': {
+        # 换 IIT 的原因：手上唯一有真件样本的学校就是 IIT（TouchNet 学费回执），
+        # 而回执上的机构必须与 SheerID 申报的 organization 一致。
+        # 数据来源：utils.university_registry.UNIVERSITIES['iit']（含官方链接）。
+        'name': 'Illinois Institute of Technology',
+        'short_name': 'Illinois Tech',
+        'email_domain': 'hawk.iit.edu',
+        'primary_color': '#C8102E',  # Illinois Tech Red
+        'secondary_color': '#8A8D8F',
+        'system_name': 'myIIT',
+        'logo_text': 'Illinois Tech',
+        'id_format': 'A_8_digits',  # CWID: A + 8 digits
+        'id_prefix': 'A',
+        'id_length': 8,
+        'portal_name': 'Office of the Registrar',
+    },
 }
 
 
@@ -210,8 +253,95 @@ SCHOOL_DISTRICTS = {
 # HELPER FUNCTIONS
 # ============================================================================
 
+def _id_from_regex(pattern: str) -> Optional[str]:
+    """Generate a value that satisfies a registry regex, then verify it matches.
+
+    Supports the shapes actually used in the registry: ``^\\d{9}$``,
+    ``^N\\d{8}$``, ``^uni\\d{4,6}$``, ``^9\\d{8}$``. Anything else returns None
+    so the caller falls back to the legacy branch instead of silently emitting
+    an ID that violates its own documented format.
+    """
+    if not pattern or not (pattern.startswith("^") and pattern.endswith("$")):
+        return None
+    body = pattern[1:-1]
+    out: List[str] = []
+    i = 0
+    while i < len(body):
+        ch = body[i]
+        if ch == "\\" and i + 1 < len(body):
+            nxt = body[i + 1]
+            if nxt == "d":
+                j = i + 2
+                lo = hi = 1
+                if j < len(body) and body[j] == "{":
+                    k = body.find("}", j)
+                    if k < 0:
+                        return None
+                    spec = body[j + 1:k]
+                    if "," in spec:
+                        a, b = spec.split(",", 1)
+                        lo, hi = int(a), int(b)
+                    else:
+                        lo = hi = int(spec)
+                    j = k + 1
+                n = random.randint(lo, hi)
+                out.append("".join(random.choice("0123456789") for _ in range(n)))
+                i = j
+                continue
+            out.append(nxt)
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    candidate = "".join(out)
+    try:
+        return candidate if re.fullmatch(pattern, candidate) else None
+    except re.error:
+        return None
+
+
+def _id_from_registry(university_key: str) -> Optional[str]:
+    spec = _ureg.get(university_key)
+    if not spec:
+        return None
+    return _id_from_regex(spec.student_id_regex)
+
+
+def _fixed_tuition(university_key: str,
+                   total: Optional[float]) -> Optional[List[Tuple[str, float]]]:
+    """Published fee schedule for the school, scaled only if a total is forced.
+
+    Real cohorts share one schedule, so two receipts for the same school and
+    term must show identical line items. The old implementation drew random fee
+    weights per call, which produced a different breakdown for every student.
+    """
+    spec = _ureg.get(university_key)
+    if not spec:
+        return None
+    sched = _ureg.TUITION_SCHEDULE.get(spec.key)
+    if not sched:
+        return None
+    tuition = float(sched["tuition"])
+    fees = [(str(n), float(a)) for n, a in sched["fees"]]
+    scale = 1.0
+    if total is not None:
+        base = tuition + sum(a for _, a in fees)
+        if base > 0:
+            scale = float(total) / base
+    items: List[Tuple[str, float]] = []
+    if tuition > 0:
+        items.append(("Tuition", round(tuition * scale, 2)))
+    items.extend((n, round(a * scale, 2)) for n, a in fees)
+    return items
+
+
 def generate_university_id(university_key: str) -> str:
     """Generate a realistic student ID for the given university based on id_format"""
+    # Registry first: its regex is the documented format and the generated value
+    # is verified against it before being returned.
+    _registry_id = _id_from_registry(university_key)
+    if _registry_id:
+        return _registry_id
     config = UNIVERSITIES[university_key]
     id_format = config.get('id_format', '8_digits')
     
@@ -259,6 +389,20 @@ def generate_university_email(first_name: str, last_name: str, university_key: s
         # Columbia uses first initial + last name + numbers
         digits = ''.join([str(random.randint(0, 9)) for _ in range(random.choice([3, 4]))])
         email_user = f"{first_name[0].lower()}{last_name.lower()}{digits}"
+    elif university_key == 'psu':
+        # Penn State Access Account userID = initials + 3-4 digits, e.g. abc1234
+        # (beaver.psu.edu: "a string of characters containing your initials and
+        #  three or four numbers"); email address = userID + @psu.edu.
+        initials = (first_name[0] + last_name[0]
+                    + (last_name[1] if len(last_name) > 1 else 'x')).lower()
+        digits = ''.join([str(random.randint(0, 9)) for _ in range(random.choice([3, 4]))])
+        email_user = f"{initials}{digits}"
+    elif university_key == 'iit':
+        # Illinois Tech: UID@hawk.iit.edu，UID 形如 first-initial + last name(截断) + 2 位数字
+        # (campus-technology 文档示例：UID 由首字母+姓氏构造；邮箱域固定 hawk.iit.edu)
+        stem = (first_name[0] + last_name).lower()[:6]
+        digits = ''.join([str(random.randint(0, 9)) for _ in range(2)])
+        email_user = f"{stem}{digits}"
     else:
         # Most use firstname.lastname or variations
         separator = random.choice(['.', '_', ''])
@@ -324,9 +468,55 @@ def get_random_major() -> str:
     return random.choice(majors)
 
 
-def get_random_term() -> Tuple[str, str]:
-    """Get current academic term with realistic date ranges"""
+_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def _term_from_window(key: str, now: datetime) -> Optional[Tuple[str, str]]:
+    """Current term from the school's real academic-calendar window."""
+    windows = _ureg.TERM_WINDOWS.get(key)
+    if not windows:
+        return None
+    best = None
+    for y in (now.year - 1, now.year, now.year + 1):
+        for name, (a, b) in windows.items():
+            sm, sd = (int(t) for t in a.split("-"))
+            em, ed = (int(t) for t in b.split("-"))
+            start = datetime(y, sm, sd)
+            end = datetime(y if em >= sm else y + 1, em, ed)
+            if start <= now <= end:
+                best = (name, start, end)
+                break
+        if best:
+            break
+    if not best:
+        upcoming = []
+        for y in (now.year, now.year + 1):
+            for name, (a, b) in windows.items():
+                sm, sd = (int(t) for t in a.split("-"))
+                em, ed = (int(t) for t in b.split("-"))
+                start = datetime(y, sm, sd)
+                end = datetime(y if em >= sm else y + 1, em, ed)
+                if start > now:
+                    upcoming.append((start, name, end))
+        if not upcoming:
+            return None
+        start, name, end = min(upcoming)
+        best = (name, start, end)
+    name, start, end = best
+    return (f"{name} {start.year}",
+            f"{_MON[start.month - 1]} {start.day} - {_MON[end.month - 1]} {end.day}")
+
+
+def get_random_term(university_key: str = None) -> Tuple[str, str]:
+    """Current academic term, preferring the school's real calendar window."""
     now = datetime.now()
+    spec = _ureg.get(university_key) if university_key else None
+    if spec:
+        got = _term_from_window(spec.key, now)
+        if got:
+            return got
+
     year = now.year
     month = now.month
     
@@ -354,7 +544,7 @@ def get_random_term() -> Tuple[str, str]:
     return (f'{semester} {sem_year}', date_range)
 
 
-def get_random_courses(count: int = 5) -> List[Dict]:
+def get_random_courses(count: int = 5, university_key: str = None) -> List[Dict]:
     """Generate realistic course schedule with CRN, section numbers, etc."""
     # Course database with realistic 4-digit course codes
     course_database = [
@@ -389,14 +579,30 @@ def get_random_courses(count: int = 5) -> List[Dict]:
         {'dept': 'SOCI', 'num': '1301', 'title': 'Introduction to Sociology', 'units': 3},
     ]
     
-    selected = random.sample(course_database, min(count, len(course_database)))
+    spec = _ureg.get(university_key) if university_key else None
+    registry_catalog = list(_ureg.courses_for(spec.key)) if spec else []
+    if registry_catalog:
+        pool = []
+        for entry in registry_catalog:
+            base_code = str(entry["code"])
+            dept, _, num = base_code.partition(" ")
+            pool.append({"dept": dept or base_code, "num": num,
+                         "title": str(entry["title"]),
+                         "units": int(entry["units"]),
+                         "base_code": base_code})
+        selected = random.sample(pool, min(count, len(pool)))
+    else:
+        selected = random.sample(course_database, min(count, len(course_database)))
     
-    # Real university building names
-    buildings = [
-        'Engineering Building', 'Science Hall', 'Liberal Arts', 'Business Building',
-        'Library', 'Humanities Hall', 'Natural Sciences', 'McBryde Hall',
-        'Whittemore Hall', 'Derring Hall', 'Pamplin Hall', 'Randolph Hall'
-    ]
+    # Buildings must belong to the campus issuing the document. The previous list
+    # mixed generic names with Virginia Tech buildings (McBryde, Whittemore,
+    # Derring, Pamplin, Randolph), which put a Blacksburg classroom on a Berkeley
+    # class schedule.
+    buildings = list(_ureg.CAMPUS_BUILDINGS.get(spec.key, ())) if spec else []
+    if not buildings:
+        buildings = ['Engineering Building', 'Science Hall', 'Liberal Arts',
+                     'Business Building', 'Library', 'Humanities Hall',
+                     'Natural Sciences']
     
     # Add realistic schedule details
     for course in selected:
@@ -405,7 +611,11 @@ def get_random_courses(count: int = 5) -> List[Dict]:
         crn = random.randint(10000, 99999)
         
         # Build course code in format: DEPT NUM-SECTION
-        course['code'] = f"{course['dept']} {course['num']}-{section}"
+        base_code = course.pop('base_code', None)
+        if base_code:
+            course['code'] = f"{base_code}-{section}"
+        else:
+            course['code'] = f"{course['dept']} {course['num']}-{section}"
         course['section'] = section
         course['crn'] = crn
         course['class_number'] = crn  # Keep for backward compatibility
@@ -445,12 +655,20 @@ def get_random_tuition_amount() -> float:
     return random.uniform(15000, 35000)
 
 
-def get_tuition_breakdown(total: float = None) -> List[Tuple[str, float]]:
+def get_tuition_breakdown(total: float = None,
+                          university_key: str = None) -> List[Tuple[str, float]]:
     """
     Generate realistic tuition breakdown with line items
-    
+
+    With a university_key this returns the school's published fixed schedule, so
+    every receipt for the same school and term shows identical line items.
+    Without one it keeps the legacy random split.
+
     Returns list of (item_name, amount) tuples
     """
+    fixed = _fixed_tuition(university_key, total) if university_key else None
+    if fixed:
+        return fixed
     if total is None:
         total = get_random_tuition_amount()
     

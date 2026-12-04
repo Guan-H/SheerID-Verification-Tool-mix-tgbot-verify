@@ -12,15 +12,26 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Dict, Optional
 
+# 日文校的兜底罗马字姓氏池：当姓名为汉字/假名（非 ASCII）时用它拼邮箱本地名，
+# 否则会生成 "翔太.山田45@ritsumei.ac.jp" 这种投递不出去的地址。
+_ROMAJI_LAST = (
+    "sato", "suzuki", "takahashi", "tanaka", "watanabe", "ito", "yamamoto",
+    "nakamura", "kobayashi", "kato", "yoshida", "yamada", "sasaki",
+    "yamaguchi", "matsumoto", "inoue", "kimura", "hayashi", "shimizu",
+    "yamazaki", "mori", "abe", "ikeda", "hashimoto", "ishikawa",
+)
+
 
 def _generate_student_id(id_format: str, id_prefix: str = "") -> str:
     """Generate student ID based on university format"""
-    if id_format == "9_digits":
-        return ''.join([str(random.randint(0, 9)) for _ in range(9)])
-    elif id_format == "8_digits":
-        return ''.join([str(random.randint(0, 9)) for _ in range(8)])
-    elif id_format == "7_digits":
-        return ''.join([str(random.randint(0, 9)) for _ in range(7)])
+    if id_format in ("10_digits", "11_digits", "12_digits", "9_digits", "8_digits", "7_digits"):
+        # 10_digits 是日本国立大的格式（東京大学/京都大学/大阪大学），
+        # 原来没有这个分支，全都落到 default 的 8 位 —— 学籍番号位数对不上校规。
+        # 11/12_digits 是印度线的学籍番号（Anna University / 州立大学常见位数）。
+        n = int(id_format.split("_")[0])
+        return ''.join([str(random.randint(0, 9)) for _ in range(n)])
+    elif id_format == "ss_roll":  # 印度工科常见：21CS1024 这种「年级+专业+序号」
+        return f"{random.randint(20, 26)}{random.choice(['CS', 'EC', 'ME', 'IT', 'EE'])}{random.randint(1000, 9999)}"
     elif id_format == "N_8_digits":
         numbers = ''.join([str(random.randint(0, 9)) for _ in range(8)])
         return f"N{numbers}"
@@ -98,12 +109,29 @@ class StudentInfo:
         
         # Generate email if not provided
         if not self.email:
-            patterns = [
-                f"{self.first_name[0].lower()}{self.last_name.lower()}{random.randint(100, 999)}",
-                f"{self.first_name.lower()}.{self.last_name.lower()}{random.randint(10, 99)}",
-                f"{self.last_name.lower()}{self.first_name[0].lower()}{random.randint(100, 999)}"
-            ]
-            self.email = f"{random.choice(patterns)}@{self.school_domain}"
+            # 本地名必须是 ASCII：姓名为日文汉字时，直接用 first_name[0]+last_name
+            # 会拼出 "翔太.山田45@ritsumei.ac.jp" 这种根本发不出去的地址。
+            # 非 ASCII 一律改用罗马字对照表，避免出现无法投递的邮箱。
+            def _ascii_or_none(s: str) -> Optional[str]:
+                s = (s or "").strip()
+                if not s or not s.isascii():
+                    return None
+                return "".join(ch for ch in s.lower() if ch.isalnum())
+
+            first_ascii = _ascii_or_none(self.first_name)
+            last_ascii = _ascii_or_none(self.last_name)
+            if first_ascii and last_ascii:
+                patterns = [
+                    f"{first_ascii[0]}{last_ascii}{random.randint(100, 999)}",
+                    f"{first_ascii}.{last_ascii}{random.randint(10, 99)}",
+                    f"{last_ascii}{first_ascii[0]}{random.randint(100, 999)}",
+                ]
+                stem = random.choice(patterns)
+            else:
+                # 罗马字姓名池（日文校常见组合），与汉字姓名解耦
+                stem = (f"{random.choice(_ROMAJI_LAST)}"
+                        f"{random.randint(10, 99)}")
+            self.email = f"{stem}@{self.school_domain}"
         
         # Get semester info
         if not self.semester:
